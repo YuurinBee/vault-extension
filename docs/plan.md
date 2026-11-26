@@ -1,0 +1,219 @@
+# Browser Extension Plan
+
+Status: draft, not approved. Decided in a planning session on 2026-11-26.
+
+Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
+
+## 1. Summary
+
+We will build a Chromium (Manifest V3) browser extension as a **companion** to the ZenTen Vault Android app. It logs in to an existing Vault, creates and restores associated keys, and backs them up to the same Nostr relays and Brave Sync servers as Android, so both apps share one vault.
+
+We chose an extension over a web app for three reasons:
+
+1. **Safer code:** an extension is a signed, installed package, so a hacked server can't swap in code that steals users' keys.
+2. **Works with our backup servers:** browsers stop web apps from talking to Brave Sync and from reading the HTTPS `Date` header used for the clock check, but extensions are allowed to.
+3. **Same safeguards as Android:** background backup, clipboard auto-clear and in-memory passphrases only work properly in an extension.
+
+Version 1 deliberately leaves out creating a Vault Key, Secret Combinations re-display, Vault Key export, the work-factor setting, and sibling-extension sharing. It reuses our own TypeScript packages (`meltify-ts`, `brave-sync-ts`) instead of porting Kotlin code.
+
+## 2. Decisions
+
+Every row was decided in the planning session. Record a change to any of them here first.
+
+| Area | Decision | Note |
+| --- | --- | --- |
+| Product role | Companion to the Android app | Logs in to an existing Vault; not a standalone vault |
+| Browsers | Chromium only (Chrome, Brave, Edge), Manifest V3 | Firefox and Safari later |
+| Distribution | Sideloaded in developer mode through the client pilot; unlisted Chrome Web Store listing after the M5 security review | No store review or automatic updates until then |
+| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies |
+| UI framework | Preact | About 4 KB; keeps the bundle small beside the zxcvbn dictionaries |
+| Vault Key setup | Login with QR Code, Paste VaultKey, Recover VaultKey | No Create VaultKey |
+| Associated keys | Create, restore, list, view | New keys reach Android on its next sync |
+| Backups | Nostr relays and Brave Sync, same quorum rule as Android | One eligible Nostr plus one eligible Brave success for the Vault Key |
+| Sync timing | On unlock and on user actions, only while unlocked | No periodic schedule, same as Android |
+| Unlock | Vault Key passphrase every browser session | No device biometric or PIN gate |
+| Idle lock | 5 minutes without using the extension's tab or popup | Wipes the in-memory passphrase; system idle is not used |
+| Key IDs | Same `createdAt` scheme as Android | Wall-clock microseconds with a random 1–999 tail plus a monotonic guard |
+| Local storage | Passphrase-encrypted OpenSSH containers in `chrome.storage.local` | Same model as Android, without the Keystore wrap |
+| Key export | Copy to clipboard (cleared after 60 s), show as QR code, show public key and fingerprint | No file download |
+| Clock and network check | Before backup writes only | Viewing and exporting stored keys works offline |
+| Passphrase policy | Same length and zxcvbn floors as Android (D9) | Applies to Paste and Recover |
+| Work factor | Fixed at 128 for new keys; accept 128–8192 on parse (D12) | No Settings menu |
+| Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
+| Brave Sync | `brave-sync-ts`, extended upstream | |
+| Nostr | `nostr-tools` | NIP-44, NIP-42, event signing |
+
+## 3. Scope
+
+### In version 1
+
+- **Login with QR Code:** scan the Vault Key QR shown by the Android app, using the webcam in an extension tab.
+- **Paste VaultKey:** paste the encrypted OpenSSH private key and passphrase.
+- **Recover VaultKey:** 24 Secret Combinations plus passphrase, restored from relay or Brave Sync copies, with the same `vkbckp` ownership re-derivation check as Android (a copy is accepted only when it decrypts **and** re-derives to the entered words).
+- Unlock with the passphrase on each browser session; lock after 5 idle minutes.
+- Automatic restore of every valid associated key found in backups.
+- Create a new associated key with an optional label.
+- Key list and key details: label, creation ID, public key, fingerprint.
+- Passphrase-gated export: clipboard (auto-cleared after 60 s) and QR code. Both carry the same self-describing encrypted-key text as Android; never plaintext.
+- Backup status per key and destination, with manual retry.
+
+### Left out of version 1
+
+| Android feature | Why it is cut |
+| --- | --- |
+| Create VaultKey (generation, Secret Combinations display and verification) | Users set up on Android first |
+| Secret Combinations re-display | Recovery material stays on the phone |
+| Export VaultKey (notes, clipboard, QR) | Limits Vault Key exposure on desktops |
+| bcrypt work-factor setting | Fixed at the default of 128 |
+| KeyHive sharing with sibling apps | No sibling extensions exist yet |
+| Device biometric or PIN gate | Replaced by the passphrase on every session |
+| Export to Notes and file download | Clipboard and QR cover the pilot |
+| Custom backup-source management | Not in the Android UI either |
+
+## 4. Architecture
+
+```mermaid
+flowchart TD
+    Tab[Full-tab app UI: onboarding, key list, details, export, QR scan] -->|runtime messages| SW
+    Popup[Popup: lock state, quick copy, open app] -->|runtime messages| SW
+    SW[Service worker: session, idle lock, consolidation engine]
+    SW --> Session[chrome.storage.session: passphrase, memory only]
+    SW --> Local[chrome.storage.local: encrypted containers, status, settings]
+    SW --> Offscreen[Offscreen document: clipboard write and clear]
+    SW --> Gate[Clock and network check]
+    Gate --> Nostr[Nostr relays: wss appdata1 / appdata2]
+    Gate --> Brave[Brave Sync: litesync1 / litesync2]
+```
+
+| Component | Responsibility |
+| --- | --- |
+| Full-tab app (`app.html`) | All main screens. Camera access for QR login needs a tab, not the popup. |
+| Popup | Shows locked/unlocked state, opens the app tab, copies a key's public key. |
+| Service worker | Owns the unlocked session, the idle timer, and every backup run. UI pages never hold the passphrase longer than the unlock call. |
+| `chrome.storage.session` | Holds the passphrase while unlocked. Memory only, cleared on browser exit, restricted to trusted extension contexts. Survives the service worker restarting. |
+| `chrome.storage.local` | One record per key (`keys_<createdAt>`), the Vault Key container, backup status, pending writes. Same rule as Android: no passphrases, mnemonics, tokens or decrypted material. |
+| Offscreen document | Writes the clipboard and clears it after 60 s via `chrome.alarms`, even if the app tab is closed. |
+| Clock and network check | `fetch` `HEAD` to `https://www.google.com/generate_204`, then `https://cloudflare.com`; reads `Date` with half-RTT correction; blocks signing when skew exceeds 2 minutes. Requires host permissions for both. |
+
+### Session and lock rules
+
+- Browser start: locked. Unlock = decrypt the stored Vault Key container with the entered passphrase (verification by decryption, as on Android).
+- After unlock: enqueue one Vault Key run and one associated-key run, matching Android's post-unlock consolidation.
+- Idle lock after 5 minutes without extension use: the app tab and popup send an activity ping to the service worker on user input (throttled), and the worker stores the last-activity time in `chrome.storage.session` and checks it with a `chrome.alarms` alarm. Background backup runs do not count as activity. The time is persisted rather than kept in a variable because the service worker can be stopped and restarted at any moment.
+- On lock: clear `chrome.storage.session` and any in-memory copies. A run already in progress finishes with its own copy and zeroes it, as on Android.
+- Locked: no remote work starts; queued work stays pending until the next unlock.
+
+### Manifest permissions
+
+`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission.
+
+## 5. Code reuse
+
+`meltify-ts` and `brave-sync-ts` already cover most of the crypto. New code is mainly Nostr records, the consolidation engine and the UI.
+
+| Android component | Extension source | Work needed |
+| --- | --- | --- |
+| `SshKeyCodec` parse (bcrypt_pbkdf, AES-256-CTR) | `meltify-ts` `parseEncryptedOpenSSHKey` | Upstream: optional 128–8192 rounds check before the KDF runs; confirm the seed/public-key binding check matches Android |
+| `SshKeyCodec.generateEncrypted` | `meltify-ts` `marshalOpenSSHEd25519Key` | Upstream: rounds parameter (meltify fixes 1 for subaccounts); `createdAt` comment; match Android padding and check ints |
+| `Seedify.toMnemonic` | `meltify-ts` `mnemonic24FromSeed` | None expected; verify with golden vectors |
+| NIP-06 Nostr identity | `meltify-ts` `nostrKeysFromMnemonic` | None expected |
+| `vkbckp` backup seed | `meltify-ts` `deriveSubaccountSeed(seed, 'vkbckp')` | None; same `SHA256(SHA256(label) \|\| seed)` |
+| NIP-44, NIP-42, event signing | `nostr-tools` | Kind 37801/37802 codecs, `label` and `d` tags, relay client |
+| Brave Sync client, Nigori, password records | `brave-sync-ts` | Upstream: custom litesync endpoints, date-derived 25th word with modulo-2048 wrap and noon-UTC rounding, Vault URL/username/note record contract |
+| `VaultKeyPassphrasePolicy`, `PassphraseStrengthChecker` | `zxcvbn-ts` | Same length floor and score; about 400 KB of dictionaries |
+| `KeyConsolidationEngine` | New TypeScript module | Port the serial index → restore → backup → verify loop, one mutex, quorum rule |
+| `RemoteOperationPrecondition` | New module | See Architecture |
+| `newKeyCreatedAt`, `KeyService.nextCreatedAt` | New module | Microseconds plus random 1–999 tail, monotonic guard against stored IDs |
+| QR intake (`ImportedKeyValidation`) | `BarcodeDetector` with `jsQR` fallback | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste |
+| Compose UI | Preact | Full-tab app plus popup |
+
+Every shared piece must pass the Android golden vectors in `vault-kotlin/app/src/test/resources/golden/` before the extension writes a single backup. Records written by the extension must be byte-compatible with what Android reads, and the reverse.
+
+## 6. Security model
+
+### Protected assets
+
+Same as Android (`vault-kotlin/docs/technical/security-model.md`), minus Secret Combinations display: the Vault Key container and passphrase, associated-key containers, derived Nostr identities and Brave Sync codes (derived per run, never stored), and backup status.
+
+### Carried over from Android
+
+- Passphrase never persisted; held in memory-only session storage; verified by decryption.
+- Passphrase strength floors on Paste and Recover (D9).
+- Work-factor band 128–8192 on every parse (D12), checked before the KDF runs.
+- Exports are passphrase-gated and never contain plaintext keys.
+- Clipboard cleared after 60 s.
+- Clock and network check before any timestamped signing.
+- Storage, status and logs hold no secrets; restore decrypts a remote payload only when the key is missing locally.
+- Recover VaultKey's ownership re-derivation check.
+
+### Weaker than Android
+
+| Android safeguard | Extension reality | Mitigation |
+| --- | --- | --- |
+| Keystore-wrapped AES-GCM storage | Containers sit in the browser profile, protected only by the passphrase and bcrypt (128 rounds) | Passphrase floors; consider a WebCrypto non-extractable wrap later |
+| Device biometric/PIN gate | None | Passphrase every session, 5-minute idle lock |
+| `FLAG_SECURE` screenshot block | No equivalent | Never render plaintext keys; QR shows encrypted text only |
+| Store-signed updates | Sideloaded build: no signing review, no automatic security updates | Pilot only; move to an unlisted store listing before wider use |
+
+### Browser-specific threats
+
+- **Other extensions:** cannot read our storage, but an extension with broad host access or debugger permission on the same profile is out of scope, like a compromised Android device.
+- **Remote code:** MV3 forbids loading remote scripts; keep a strict extension CSP and pin all dependencies with a lockfile.
+- **Supply chain:** `nostr-tools`, `zxcvbn-ts` and the `@noble` libraries enter the trust boundary. Audit and pin versions.
+- **Shared computers:** desktop profiles are more often shared than phones. Lock on browser exit is mandatory.
+
+## 7. Milestones
+
+No dates yet. Each milestone ends with its gate.
+
+1. **M0 – Library work and spike**
+    - Add rounds parameter and range check to `meltify-ts`.
+    - Add litesync endpoints, the 25th word and the Vault record contract to `brave-sync-ts`.
+    - Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/`.
+    - Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
+    - Gate: vectors pass; the spike reads Android-written records.
+2. **M1 – Extension shell**
+    - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
+    - Storage layer, session, idle lock, unlock screen.
+    - Gate: locks and unlocks correctly across browser restarts and service-worker restarts.
+3. **M2 – Onboarding**
+    - Paste VaultKey, Recover VaultKey, Login with QR Code.
+    - Passphrase policy and strength meter.
+    - Vault Key backup with quorum and clock check.
+    - Gate: a Vault set up on Android opens in the extension by all three paths.
+4. **M3 – Keys**
+    - Key list, details, public key and fingerprint.
+    - Create associated key.
+    - Clipboard and QR export.
+    - Gate: a key created in the extension restores on Android, and the reverse.
+5. **M4 – Backups**
+    - Consolidation engine, automatic restore, status, pending retry.
+    - Gate: end-to-end interoperability with both relays and both litesync servers; failure and offline cases behave like Android.
+6. **M5 – Hardening and pilot**
+    - Security review of the extension, dependency audit, client pilot build (sideloaded).
+    - Once review findings are closed, publish as an unlisted Chrome Web Store listing so pilot users get automatic security fixes.
+    - Gate: review findings closed; unlisted listing live; pilot users moved to it.
+
+## 8. Risks
+
+No product questions are open. These technical risks are checked during the build:
+
+- **Service-worker lifetime:** MV3 stops an idle worker after about 30 s. A long consolidation run relies on active WebSocket and `fetch` traffic to keep it alive. Verify in the M0 spike; fall back to running the engine in an offscreen document.
+- **Brave Sync 25th word:** derive the Sync code once per run, as Android does, so a run spanning noon UTC never addresses two chains.
+- **QR scan reliability:** the payload is small enough for a laptop webcam, but test low-resolution cameras in M2; Paste VaultKey is the fallback.
+- **Sideloaded pilot:** Chrome shows a developer-mode warning and fixes need manual reinstalls until the unlisted listing after M5.
+
+### Resolved
+
+| Question | Resolution |
+| --- | --- |
+| What the idle lock measures | Extension inactivity, not system idle |
+| UI framework | Preact |
+| Repository | New `vault-extension` repository |
+| When to leave sideloading | Unlisted Chrome Web Store listing after the M5 security review |
+| `createdAt` collisions between devices | Not a practical risk: IDs are microseconds with a random 1–999 tail (`vault-kotlin/app/src/main/java/app/zenten/vault/domain/KeyId.kt`), so a clash needs the same millisecond and the same 1-in-999 tail. The extension copies the scheme |
+| QR login payload | The same self-describing export text as Notes and clipboard (`vault-kotlin/app/src/main/java/app/zenten/vault/ui/keys/LocalKeyBackupShare.kt`), parsed by the same code as Paste |
+
+### Follow-up once approved
+
+Add the extension to `vault-kotlin/docs/stakeholder/scope-and-roadmap.md` as Planned, and start this repository's own technical docs under `docs/`.
