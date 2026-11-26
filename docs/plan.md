@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: draft, not approved. Decided in a planning session on 2026-11-26.
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0.
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -214,6 +214,7 @@ No product questions are open. These technical risks are checked during the buil
 | `createdAt` collisions between devices | Not a practical risk: IDs are microseconds with a random 1–999 tail (`vault-kotlin/app/src/main/java/app/zenten/vault/domain/KeyId.kt`), so a clash needs the same millisecond and the same 1-in-999 tail. The extension copies the scheme |
 | QR login payload | The same self-describing export text as Notes and clipboard (`vault-kotlin/app/src/main/java/app/zenten/vault/ui/keys/LocalKeyBackupShare.kt`), parsed by the same code as Paste |
 
-### Follow-up once approved
+### Follow-up after approval
 
-Add the extension to `vault-kotlin/docs/stakeholder/scope-and-roadmap.md` as Planned, and start this repository's own technical docs under `docs/`.
+- [x] Add the extension to `vault-kotlin/docs/stakeholder/scope-and-roadmap.md` as Planned (2026-11-27).
+- [ ] Start this repository's own technical docs under `docs/` as code lands.

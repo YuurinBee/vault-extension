@@ -2,7 +2,7 @@
 
 A Chromium (Manifest V3) browser extension that works as a companion to the ZenTen Vault Android app. It logs in to an existing Vault, creates and restores associated SSH keys, and backs them up to the same Nostr relays and Brave Sync servers as the Android app, so both apps share one vault.
 
-> **Planning stage.** No extension code exists yet. Work starts with milestone M0 in the plan.
+> **Plan approved (2026-11-27).** No extension code exists yet. Work is starting on milestone M0 in the plan.
 
 ## Documentation
 
