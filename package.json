@@ -1,0 +1,26 @@
+{
+  "name": "vault-extension",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ZenTen Vault companion browser extension (Chromium, Manifest V3).",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:golden": "vitest run test/golden",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "meltify-ts": "file:../meltify-ts",
+    "nostr-tools": "2.23.9"
+  },
+  "devDependencies": {
+    "@noble/hashes": "2.0.1",
+    "@scure/bip39": "2.0.1",
+    "@types/node": "22.19.1",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
+  }
+}

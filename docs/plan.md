@@ -25,7 +25,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Product role | Companion to the Android app | Logs in to an existing Vault; not a standalone vault |
 | Browsers | Chromium only (Chrome, Brave, Edge), Manifest V3 | Firefox and Safari later |
 | Distribution | Sideloaded in developer mode through the client pilot; unlisted Chrome Web Store listing after the M5 security review | No store review or automatic updates until then |
-| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies |
+| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. For now (2026-11-27) `meltify-ts` is a local `file:../meltify-ts` link, because its release tags hold no built `dist/` and it has no `prepare` script |
 | UI framework | Preact | About 4 KB; keeps the bundle small beside the zxcvbn dictionaries |
 | Vault Key setup | Login with QR Code, Paste VaultKey, Recover VaultKey | No Create VaultKey |
 | Associated keys | Create, restore, list, view | New keys reach Android on its next sync |
@@ -114,11 +114,11 @@ flowchart TD
 | Android component | Extension source | Work needed |
 | --- | --- | --- |
 | `SshKeyCodec` parse (bcrypt_pbkdf, AES-256-CTR) | `meltify-ts` `parseEncryptedOpenSSHKey` | Upstream: optional 128–8192 rounds check before the KDF runs; confirm the seed/public-key binding check matches Android |
-| `SshKeyCodec.generateEncrypted` | `meltify-ts` `marshalOpenSSHEd25519Key` | Upstream: rounds parameter (meltify fixes 1 for subaccounts); `createdAt` comment; match Android padding and check ints |
+| `SshKeyCodec.generateEncrypted` | `meltify-ts` `marshalOpenSSHEd25519Key` | Already takes a `rounds` option (round trip at 128 passes the harness). Upstream: `createdAt` comment; confirm padding and check ints match Android |
 | `Seedify.toMnemonic` | `meltify-ts` `mnemonic24FromSeed` | None expected; verify with golden vectors |
 | NIP-06 Nostr identity | `meltify-ts` `nostrKeysFromMnemonic` | None expected |
 | `vkbckp` backup seed | `meltify-ts` `deriveSubaccountSeed(seed, 'vkbckp')` | None; same `SHA256(SHA256(label) \|\| seed)` |
-| NIP-44, NIP-42, event signing | `nostr-tools` | Kind 37801/37802 codecs, `label` and `d` tags, relay client |
+| NIP-44, NIP-42, event signing | `nostr-tools` | Kind 37801/37802 codecs, `label` and `d` tags, relay client. NIP-44 goes through `src/crypto/nip44.ts`, which blocks nostr-tools' non-standard >65,535-byte format ([testing](testing.md#nip-44-message-size)) |
 | Brave Sync client, Nigori, password records | `brave-sync-ts` | Upstream: custom litesync endpoints, date-derived 25th word with modulo-2048 wrap and noon-UTC rounding, Vault URL/username/note record contract |
 | `VaultKeyPassphrasePolicy`, `PassphraseStrengthChecker` | `zxcvbn-ts` | Same length floor and score; about 400 KB of dictionaries |
 | `KeyConsolidationEngine` | New TypeScript module | Port the serial index → restore → backup → verify loop, one mutex, quorum rule |
@@ -167,10 +167,11 @@ Same as Android (`vault-kotlin/docs/technical/security-model.md`), minus Secret 
 No dates yet. Each milestone ends with its gate.
 
 1. **M0 – Library work and spike**
-    - Add rounds parameter and range check to `meltify-ts`.
-    - Add litesync endpoints, the 25th word and the Vault record contract to `brave-sync-ts`.
-    - Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/`.
-    - Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
+    - [ ] Add the 128–8192 rounds range check to `meltify-ts` parsing (marshal already takes `rounds`).
+    - [ ] Make `meltify-ts` installable as a git-tagged dependency (add a `prepare` build script), replacing the temporary `file:../meltify-ts` link. Deferred by choice; `brave-sync-ts` tags may need the same fix.
+    - [ ] Add litesync endpoints, the 25th word and the Vault record contract to `brave-sync-ts`.
+    - [x] Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/` (2026-11-27): all 109 checks pass; see [testing](testing.md).
+    - [ ] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
     - Gate: vectors pass; the spike reads Android-written records.
 2. **M1 – Extension shell**
     - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
@@ -212,6 +213,7 @@ No product questions are open. These technical risks are checked during the buil
 | Repository | New `vault-extension` repository |
 | When to leave sideloading | Unlisted Chrome Web Store listing after the M5 security review |
 | `createdAt` collisions between devices | Not a practical risk: IDs are microseconds with a random 1–999 tail (`vault-kotlin/app/src/main/java/app/zenten/vault/domain/KeyId.kt`), so a clash needs the same millisecond and the same 1-in-999 tail. The extension copies the scheme |
+| nostr-tools NIP-44 accepts oversize messages | Found by the harness: nostr-tools 2.23 has a non-standard extended format above 65,535 bytes that Android cannot read. All NIP-44 calls go through `src/crypto/nip44.ts`, which enforces the standard range |
 | QR login payload | The same self-describing export text as Notes and clipboard (`vault-kotlin/app/src/main/java/app/zenten/vault/ui/keys/LocalKeyBackupShare.kt`), parsed by the same code as Paste |
 
 ### Follow-up after approval
