@@ -113,7 +113,7 @@ flowchart TD
 
 | Android component | Extension source | Work needed |
 | --- | --- | --- |
-| `SshKeyCodec` parse (bcrypt_pbkdf, AES-256-CTR) | `meltify-ts` `parseEncryptedOpenSSHKey` | Upstream: optional 128–8192 rounds check before the KDF runs; confirm the seed/public-key binding check matches Android |
+| `SshKeyCodec` parse (bcrypt_pbkdf, AES-256-CTR) | `meltify-ts` `parseEncryptedOpenSSHKey`, wrapped by `src/crypto/ssh-key.ts` `parseVaultKey` | Optional `rounds` range added upstream (`meltify-ts` branch `feat/kdf-rounds-bounds`, not yet released); `parseVaultKey` applies 128–8192. Still to confirm: the seed/public-key binding check matches Android |
 | `SshKeyCodec.generateEncrypted` | `meltify-ts` `marshalOpenSSHEd25519Key` | Already takes a `rounds` option (round trip at 128 passes the harness). Upstream: `createdAt` comment; confirm padding and check ints match Android |
 | `Seedify.toMnemonic` | `meltify-ts` `mnemonic24FromSeed` | None expected; verify with golden vectors |
 | NIP-06 Nostr identity | `meltify-ts` `nostrKeysFromMnemonic` | None expected |
@@ -167,7 +167,7 @@ Same as Android (`vault-kotlin/docs/technical/security-model.md`), minus Secret 
 No dates yet. Each milestone ends with its gate.
 
 1. **M0 – Library work and spike**
-    - [ ] Add the 128–8192 rounds range check to `meltify-ts` parsing (marshal already takes `rounds`).
+    - [x] Add the 128–8192 rounds range check to `meltify-ts` parsing (2026-11-27): opt-in `rounds` option on branch `feat/kdf-rounds-bounds`, checked before bcrypt; enforced in the extension by `parseVaultKey`. Not yet merged or released upstream; the local `file:` link uses the branch.
     - [ ] Make `meltify-ts` installable as a git-tagged dependency (add a `prepare` build script), replacing the temporary `file:../meltify-ts` link. Deferred by choice; `brave-sync-ts` tags may need the same fix.
     - [ ] Add litesync endpoints, the 25th word and the Vault record contract to `brave-sync-ts`.
     - [x] Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/` (2026-11-27): all 109 checks pass; see [testing](testing.md).

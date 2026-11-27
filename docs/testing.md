@@ -21,7 +21,7 @@ npm run typecheck
     meltify-ts/        (run `npm ci && npm run build` once)
   ```
 
-  `meltify-ts` is a `file:../meltify-ts` dependency for now, so its `dist/` must be built before `npm install` here. Its release tags can't be installed yet because they contain no built `dist/`. This changes to a git-tagged dependency once `meltify-ts` gains a `prepare` build script (see [plan](plan.md#7-milestones), M0).
+  `meltify-ts` is a `file:../meltify-ts` dependency for now, and the rounds check needs its `feat/kdf-rounds-bounds` branch checked out (until that is released), so its `dist/` must be built before `npm install` here. Its release tags can't be installed yet because they contain no built `dist/`. This changes to a git-tagged dependency once `meltify-ts` gains a `prepare` build script (see [plan](plan.md#7-milestones), M0).
 - Set `VAULT_KOTLIN_DIR` if `vault-kotlin` is somewhere else.
 
 ## Golden-vector gate
@@ -30,13 +30,17 @@ npm run typecheck
 
 | Test file | Library under test | What it proves |
 | --- | --- | --- |
-| `test/golden/ssh-chain.test.ts` | `meltify-ts` | Encrypted OpenSSH key → seed, 128-round work factor read, public key and `SHA256:` fingerprint; unencrypted keys and wrong passphrases rejected; seed ↔ 24 words in both directions; NIP-06 keys from the 24 words; marshal at 128 rounds round-trips |
+| `test/golden/ssh-chain.test.ts` | `meltify-ts`, through `src/crypto/ssh-key.ts` | Encrypted OpenSSH key → seed, 128-round work factor read, public key and `SHA256:` fingerprint; unencrypted keys and wrong passphrases rejected; keys declaring 16, 127, 8193 or 2^32−1 rounds rejected before bcrypt runs; seed ↔ 24 words in both directions; NIP-06 keys from the 24 words; marshal at 128 rounds round-trips |
 | `test/golden/nip44.test.ts` | `src/crypto/nip44.ts` (wraps `nostr-tools`) | All official NIP-44 v2 vectors (conversation keys, padding, fixed-nonce encryption, long messages, every invalid case); Android's self-encryption smoke vector |
 
 ### Not covered yet
 
 - `get_message_keys` is not asserted directly: nostr-tools does not export that step. The fixed-nonce `encrypt_decrypt` payloads depend on it, so a wrong derivation still fails them.
-- The `vkbckp` backup seed, Brave Sync records, and the 128–8192 work-factor band on parse have no Android vectors yet. They are M0 library work; see the [plan](plan.md#5-code-reuse).
+- The `vkbckp` backup seed and Brave Sync records have no Android vectors yet. They are M0 library work; see the [plan](plan.md#5-code-reuse).
+
+## Key parsing policy
+
+Extension code must parse OpenSSH keys with `parseVaultKey` from `src/crypto/ssh-key.ts`, never `parseEncryptedOpenSSHKey` directly. It applies Android's bcrypt band of 128–8192 rounds (`SshKeyCodec.kt`, decision D12). Keys outside it throw meltify's `UnsupportedKdfRoundsError`, which carries `declaredRounds` so the UI can explain the refusal. The check reads only the key header, so a key that declares an enormous round count is refused instantly instead of locking up bcrypt.
 
 ## NIP-44 message size
 
