@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nostr spike</title>
+    <title>Backup spike</title>
     <style>
       :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
       body { max-width: 60rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.4; }
@@ -17,9 +17,9 @@
     </style>
   </head>
   <body>
-    <h1>Nostr spike (M0, read-only)</h1>
+    <h1>Backup spike (M0, read-only)</h1>
     <p class="note">
-      Reads Android-written Vault backups from kbckp1 and kbckp2 inside the service worker. Nothing is written to any relay,
+      Reads Android-written Vault backups from the Nostr relays (kbckp1, kbckp2) and the Brave Sync servers (litesync1, litesync2) inside the service worker. Nothing is written anywhere,
       and only public data (fingerprints, public keys, labels, counts) is stored or shown.
     </p>
     <form id="form">

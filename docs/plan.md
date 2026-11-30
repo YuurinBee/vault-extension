@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0 (Nostr spike built; waiting on a run against an Android-written backup).
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0 (backup spike reads both Nostr and Brave Sync; waiting on a run against an Android-written backup).
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -25,7 +25,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Product role | Companion to the Android app | Logs in to an existing Vault; not a standalone vault |
 | Browsers | Chromium only (Chrome, Brave, Edge), Manifest V3 | Firefox and Safari later |
 | Distribution | Sideloaded in developer mode through the client pilot; unlisted Chrome Web Store listing after the M5 security review | No store review or automatic updates until then |
-| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. For now (2026-11-27) `meltify-ts` is a local `file:../meltify-ts` link, because its release tags hold no built `dist/` and it has no `prepare` script |
+| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. For now both are local `file:` links: `meltify-ts` (2026-11-27) because its release tags hold no built `dist/` and the rounds check is unreleased; `brave-sync-ts` (2026-11-30) because the GET_UPDATES error fix on branch `fix/get-updates-errors` is unreleased. Its `v*` tags do ship `dist/`, so it returns to a tag once the fix is released |
 | UI framework | Preact | About 4 KB; keeps the bundle small beside the zxcvbn dictionaries |
 | Vault Key setup | Login with QR Code, Paste VaultKey, Recover VaultKey | No Create VaultKey |
 | Associated keys | Create, restore, list, view | New keys reach Android on its next sync |
@@ -40,7 +40,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Passphrase policy | Same length and zxcvbn floors as Android (D9) | Applies to Paste and Recover |
 | Work factor | Fixed at 128 for new keys; accept 128–8192 on parse (D12) | No Settings menu |
 | Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
-| Brave Sync | `brave-sync-ts`, extended upstream | |
+| Brave Sync | `brave-sync-ts` for transport, auth, Nigori and password entities; the Vault record contract and the 25th word live in the extension (`src/brave/`) | Changed 2026-11-30 from "extended upstream": custom endpoints already work through `serverUrl`, and Android also keeps the record contract in its app layer, not in its Brave client. Upstream gets only general fixes |
 | Nostr | `nostr-tools` | NIP-44, NIP-42, event signing |
 
 ## 3. Scope
@@ -118,8 +118,8 @@ flowchart TD
 | `Seedify.toMnemonic` | `meltify-ts` `mnemonic24FromSeed` | None expected; verify with golden vectors |
 | NIP-06 Nostr identity | `meltify-ts` `nostrKeysFromMnemonic` | None expected |
 | `vkbckp` backup seed | `meltify-ts` `deriveSubaccountSeed(seed, 'vkbckp')` | None; same `SHA256(SHA256(label) \|\| seed)` |
-| NIP-44, NIP-42, event signing | `nostr-tools` | Reading is done (M0 spike): kind 37801/37802 decoding in `src/nostr/backup-records.ts`, a one-shot relay reader with NIP-42 in `src/nostr/relay-fetch.ts` (raw WebSocket, not nostr-tools' `Relay`; see [Nostr spike](nostr-spike.md#design-notes)). Writing records and publishing are still to do. NIP-44 goes through `src/crypto/nip44.ts`, which blocks nostr-tools' non-standard >65,535-byte format ([testing](testing.md#nip-44-message-size)) |
-| Brave Sync client, Nigori, password records | `brave-sync-ts` | Upstream: custom litesync endpoints, date-derived 25th word with modulo-2048 wrap and noon-UTC rounding, Vault URL/username/note record contract |
+| NIP-44, NIP-42, event signing | `nostr-tools` | Reading is done (M0 spike): kind 37801/37802 decoding in `src/nostr/backup-records.ts`, a one-shot relay reader with NIP-42 in `src/nostr/relay-fetch.ts` (raw WebSocket, not nostr-tools' `Relay`; see [backup spike](backup-spike.md#design-notes)). Writing records and publishing are still to do. NIP-44 goes through `src/crypto/nip44.ts`, which blocks nostr-tools' non-standard >65,535-byte format ([testing](testing.md#nip-44-message-size)) |
+| Brave Sync client, Nigori, password records | `brave-sync-ts` | Reading is done (M0 spike): `src/brave/list-passwords.ts` (read-only list; a chain with no Nigori is reported, never initialized), `src/brave/backup-records.ts` (URL/username/`label:` note contract), `src/brave/sync-code.ts` (25th word with noon-UTC rounding and modulo-2048 wrap). Parity with Android's Kotlin Brave client is pinned in `test/golden/brave-parity.test.ts`. Upstream fix needed and made: GET_UPDATES failures used to read as an empty chain ([backup spike](backup-spike.md#brave-sync-findings)). Writing records is still to do |
 | `VaultKeyPassphrasePolicy`, `PassphraseStrengthChecker` | `zxcvbn-ts` | Same length floor and score; about 400 KB of dictionaries |
 | `KeyConsolidationEngine` | New TypeScript module | Port the serial index → restore → backup → verify loop, one mutex, quorum rule |
 | `RemoteOperationPrecondition` | New module | See Architecture |
@@ -169,12 +169,13 @@ No dates yet. Each milestone ends with its gate.
 1. **M0 – Library work and spike**
     - [x] Add the 128–8192 rounds range check to `meltify-ts` parsing (2026-11-27): opt-in `rounds` option on branch `feat/kdf-rounds-bounds`, checked before bcrypt; enforced in the extension by `parseVaultKey`. Not yet merged or released upstream; the local `file:` link uses the branch.
     - [ ] Make `meltify-ts` installable as a git-tagged dependency (add a `prepare` build script), replacing the temporary `file:../meltify-ts` link. Deferred by choice; `brave-sync-ts` tags may need the same fix.
-    - [ ] Add litesync endpoints, the 25th word and the Vault record contract to `brave-sync-ts`.
+    - [x] Brave Sync library work (2026-11-30). Endpoints need no change (`serverUrl`); the 25th word and record contract went into the extension instead (see Decisions). One real upstream bug found and fixed on `brave-sync-ts` branch `fix/get-updates-errors`: `fetchNigoriSettings` swallowed every error and no reader checked the server `errorCode`, so an unreachable or throttled server looked like an empty chain.
+    - [ ] Push, review and release `brave-sync-ts` `fix/get-updates-errors`, then pin the extension to the new `v*` tag.
     - [x] Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/` (2026-11-27): all 109 checks pass; see [testing](testing.md).
     - [ ] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
-        - [x] Nostr half built (2026-11-27): `spike/nostr/` loads as an unpacked extension and reads both record kinds from kbckp1 and kbckp2 in the service worker, with NIP-42 auth, for both the Vault Key and the Secret Combinations paths. Checked in headless Chromium with the golden test key (no records). See [Nostr spike](nostr-spike.md).
-        - [ ] Run the Nostr spike against a real Vault created on Android, by both paths. This is the first check that `vkbckp` and the record decoding match Android, because Android has no golden vector for them.
-        - [ ] Brave half: blocked on the `brave-sync-ts` work above.
+        - [x] Nostr half built (2026-11-27): the spike reads both record kinds from kbckp1 and kbckp2 in the service worker, with NIP-42 auth, for both the Vault Key and the Secret Combinations paths.
+        - [x] Brave half built (2026-11-30): the same spike lists litesync1 and litesync2 with the run's Sync code, by both paths. Both halves were checked in headless Chromium with the golden test key and test words, which have no records. See [backup spike](backup-spike.md).
+        - [ ] Run the spike against a real Vault created on Android, by both paths. This is the first check that `vkbckp`, the Nostr records and the Brave records match Android output, because Android has no golden vectors for them.
     - Gate: vectors pass; the spike reads Android-written records.
 2. **M1 – Extension shell**
     - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
@@ -203,7 +204,6 @@ No dates yet. Each milestone ends with its gate.
 No product questions are open. These technical risks are checked during the build:
 
 - **Service-worker lifetime:** MV3 stops an idle worker after about 30 s. Partly checked by the M0 spike (2026-11-27, Chromium 1208 headless): a run with 45 s of silence was stopped mid-run, while the same 45 s gap with an extension API call (a `chrome.storage.session` write) every 10 s completed. So the engine must never sit silent for 30 s, and progress or status writes to storage keep it alive. Still to check: a long run with only WebSocket traffic, and a restart mid-run (the engine must resume from persisted state). Offscreen document remains the fallback.
-- **Brave Sync 25th word:** derive the Sync code once per run, as Android does, so a run spanning noon UTC never addresses two chains.
 - **QR scan reliability:** the payload is small enough for a laptop webcam, but test low-resolution cameras in M2; Paste VaultKey is the fallback.
 - **Sideloaded pilot:** Chrome shows a developer-mode warning and fixes need manual reinstalls until the unlisted listing after M5.
 
@@ -217,6 +217,7 @@ No product questions are open. These technical risks are checked during the buil
 | When to leave sideloading | Unlisted Chrome Web Store listing after the M5 security review |
 | `createdAt` collisions between devices | Not a practical risk: IDs are microseconds with a random 1–999 tail (`vault-kotlin/app/src/main/java/app/zenten/vault/domain/KeyId.kt`), so a clash needs the same millisecond and the same 1-in-999 tail. The extension copies the scheme |
 | nostr-tools NIP-44 accepts oversize messages | Found by the harness: nostr-tools 2.23 has a non-standard extended format above 65,535 bytes that Android cannot read. All NIP-44 calls go through `src/crypto/nip44.ts`, which enforces the standard range |
+| Brave Sync 25th word across noon UTC | Not a risk: Android and `brave-sync-ts` derive the auth key and Nigori keys from the first 24 words only, so the 25th word never changes the chain. The extension still derives the code once per run, as Android does |
 | QR login payload | The same self-describing export text as Notes and clipboard (`vault-kotlin/app/src/main/java/app/zenten/vault/ui/keys/LocalKeyBackupShare.kt`), parsed by the same code as Paste |
 
 ### Follow-up after approval

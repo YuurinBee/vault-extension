@@ -1,10 +1,10 @@
 /**
- * M0 Nostr spike service worker. Throwaway code: it proves two things before
+ * M0 backup spike service worker. Throwaway code: it proves two things before
  * the real extension is built, and nothing here is meant to survive into M1.
  *
  * 1. Interoperability: from inside an MV3 service worker, read the Vault
- *    backups that Android wrote to the production relays, using the shared
- *    reader in `src/backup/nostr-backup-reader.ts`.
+ *    backups that Android wrote to the production Nostr relays and Brave Sync
+ *    (litesync) servers, using the shared readers in `src/backup/`.
  * 2. Worker lifetime (plan risk "Service-worker lifetime"): Chrome stops an
  *    idle worker after about 30 s. The page sends the request and does not
  *    wait on it, so nothing but the run itself keeps the worker alive. Every log
@@ -12,7 +12,7 @@
  *    more between relays, a run that is cut off shows up as a log that stops,
  *    or as a "worker started" entry with a new ID and no result.
  *
- * Read-only: nothing is written to any relay. Secrets stay in this worker's
+ * Read-only: nothing is written to any relay or Brave Sync server. Secrets stay in this worker's
  * memory for the run; only public data reaches storage or the page.
  */
 import {
@@ -20,6 +20,8 @@ import {
   readWithVaultKey,
   recoverWithSecretCombinations,
 } from '../../src/backup/nostr-backup-reader.js';
+import { readBraveWithVaultKey, recoverBraveWithSecretCombinations } from '../../src/backup/brave-backup-reader.js';
+import { DEFAULT_BRAVE_ENDPOINTS } from '../../src/brave/list-passwords.js';
 import { LOG_KEY, RESULT_KEY, type LogEntry, type StartRunMessage } from './protocol.js';
 
 const workerId = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -42,8 +44,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function run(request: StartRunMessage): Promise<void> {
   const started = Date.now();
-  log(`Run started: ${request.mode}, idle gap ${request.idleGapSeconds} s, relays ${DEFAULT_BACKUP_RELAYS.join(', ')}`);
-  const results = [];
+  log(
+    `Run started: ${request.mode}, idle gap ${request.idleGapSeconds} s, ` +
+      `relays ${DEFAULT_BACKUP_RELAYS.join(', ')}, Brave ${DEFAULT_BRAVE_ENDPOINTS.join(', ')}`,
+  );
+  const nostr = [];
   try {
     // One relay at a time, so the idle gap can sit between them.
     for (const [index, relay] of DEFAULT_BACKUP_RELAYS.entries()) {
@@ -55,14 +60,21 @@ async function run(request: StartRunMessage): Promise<void> {
         log('Idle gap over; worker still alive');
       }
       const options = { relays: [relay], log };
-      results.push(
+      nostr.push(
         request.mode === 'vault-key'
           ? await readWithVaultKey(request.secretInput, request.passphrase, options)
           : await recoverWithSecretCombinations(request.secretInput, request.passphrase, options),
       );
     }
+    // Brave Sync: both endpoints in one call, so one Sync code (and one
+    // date-derived 25th word) serves the whole run, as on Android.
+    const braveOptions = { log };
+    const brave =
+      request.mode === 'vault-key'
+        ? await readBraveWithVaultKey(request.secretInput, request.passphrase, braveOptions)
+        : await recoverBraveWithSecretCombinations(request.secretInput, request.passphrase, braveOptions);
     await chrome.storage.session.set({
-      [RESULT_KEY]: { workerId, finishedAt: Date.now(), elapsedMs: Date.now() - started, mode: request.mode, results },
+      [RESULT_KEY]: { workerId, finishedAt: Date.now(), elapsedMs: Date.now() - started, mode: request.mode, nostr, brave },
     });
     log(`Run finished in ${Date.now() - started} ms`);
   } catch (error) {

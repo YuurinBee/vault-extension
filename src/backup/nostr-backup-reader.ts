@@ -16,7 +16,6 @@
  * error messages), so they are safe to log and display. Nothing is written to
  * any relay.
  */
-import { sshFingerprintSha256 } from 'meltify-ts';
 import type { Event } from 'nostr-tools/pure';
 import { parseVaultKey } from '../crypto/ssh-key.js';
 import {
@@ -24,7 +23,6 @@ import {
   VAULT_KEY_BACKUP_KIND,
   decodeAssociatedKeyEvent,
   decodeVaultKeyEvent,
-  type AssociatedKeyRecord,
 } from '../nostr/backup-records.js';
 import { fetchEventsFromRelay, type RelayFetchOptions } from '../nostr/relay-fetch.js';
 import {
@@ -32,17 +30,25 @@ import {
   keyIdentity,
   mnemonicFromSecretCombinations,
   vaultKeyBackupIdentity,
-  vaultKeyBackupMnemonic,
   type NostrIdentity,
 } from './identities.js';
+import {
+  checkAssociatedKey,
+  checkVaultKeyCopy,
+  errorMessage,
+  fingerprintOf,
+  pickRecoveredCopy,
+  type AssociatedKeyCopy,
+  type ProgressLog,
+  type VaultKeyCopy,
+} from './key-copies.js';
+
+export type { AssociatedKeyCopy, ProgressLog, VaultKeyCopy } from './key-copies.js';
 
 /** Android's default backup relays (`DefaultBackupSources` in `BackupSources.kt`). */
 export const DEFAULT_BACKUP_RELAYS = ['wss://kbckp1.zentext.me', 'wss://kbckp2.nostr.box'] as const;
 
 export type RelayFetch = (options: RelayFetchOptions) => Promise<Event[]>;
-
-/** Optional progress callback; messages never contain secrets. */
-export type ProgressLog = (message: string) => void;
 
 export interface ReaderOptions {
   relays?: readonly string[];
@@ -66,28 +72,6 @@ export interface RelayReport {
   fetches: FetchOutcome[];
 }
 
-export interface VaultKeyCopy {
-  relay: string;
-  /** Nostr `created_at` of the record, seconds. */
-  eventCreatedAt: number;
-  /** The copy opened with the passphrase and its seed equals the local Vault Key's. */
-  matches: boolean;
-  fingerprint?: string;
-  error?: string;
-}
-
-export interface AssociatedKeyCopy {
-  relay: string;
-  createdAt: string;
-  label: string | null;
-  eventCreatedAt: number;
-  /** The key opened with the Vault passphrase inside Android's 128–8192 rounds band. */
-  opens: boolean;
-  fingerprint?: string;
-  rounds?: number;
-  error?: string;
-}
-
 export interface VaultKeyReadResult {
   vaultKeyFingerprint: string;
   vaultKeyBackupPubkey: string;
@@ -101,12 +85,8 @@ export interface RecoveryResult {
   vaultKeyBackupPubkey: string;
   relays: RelayReport[];
   copies: VaultKeyCopy[];
-  /** Fingerprint of the first copy that passed the ownership check, newest first. */
+  /** Fingerprint of the first copy that passed the ownership check, in Android's order. */
   recoveredFingerprint: string | null;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
 
 /** Fetches one kind under one identity, authenticating with that identity as Android does. */
@@ -129,15 +109,6 @@ async function fetchKind(
     log(`${relay}: kind ${kind} failed after ${elapsedMs} ms: ${errorMessage(error)}`);
     return { outcome: { kind, ok: false, events: 0, invalid: 0, elapsedMs, error: errorMessage(error) }, events: [] };
   }
-}
-
-/** Byte equality; timing does not matter here because both seeds are already local. */
-function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((byte, i) => byte === b[i]);
-}
-
-function fingerprintOf(publicKeyBlob: Uint8Array): string {
-  return sshFingerprintSha256(publicKeyBlob);
 }
 
 /**
@@ -174,27 +145,19 @@ export async function readWithVaultKey(
       report.fetches.push(vk.outcome);
       for (const event of vk.events) {
         const keyText = decodeVaultKeyEvent(event, backupIdentity);
-        if (keyText === null) {
-          vk.outcome.invalid++;
-          continue;
-        }
-        result.vaultKeyCopies.push(checkVaultKeyCopy(relay, event.created_at, keyText, passphrase, vaultKey.seed, log));
+        if (keyText === null) vk.outcome.invalid++;
+        else result.vaultKeyCopies.push(checkVaultKeyCopy(relay, event.created_at, keyText, passphrase, vaultKey.seed, log));
       }
 
       const ak = await fetchKind(relay, ownIdentity, ASSOCIATED_KEY_BACKUP_KIND, fetch, log);
       report.fetches.push(ak.outcome);
       for (const event of ak.events) {
         const record = decodeAssociatedKeyEvent(event, ownIdentity);
-        if (record === null) {
-          ak.outcome.invalid++;
-          continue;
-        }
-        result.associatedKeys.push(checkAssociatedKey(relay, record, passphrase, log));
+        if (record === null) ak.outcome.invalid++;
+        else result.associatedKeys.push(checkAssociatedKey(relay, { ...record, recordVersion: record.eventCreatedAt }, passphrase, log));
       }
     }
   } finally {
-    // Best effort: JavaScript cannot guarantee no other copy exists, but don't
-    // leave these lying around longer than needed.
     backupIdentity.privateKey.fill(0);
     ownIdentity.privateKey.fill(0);
     vaultKey.seed.fill(0);
@@ -202,49 +165,9 @@ export async function readWithVaultKey(
   return result;
 }
 
-function checkVaultKeyCopy(
-  relay: string,
-  eventCreatedAt: number,
-  keyText: string,
-  passphrase: string,
-  localSeed: Uint8Array,
-  log: ProgressLog,
-): VaultKeyCopy {
-  try {
-    const copy = parseVaultKey(keyText, passphrase);
-    const matches = equalBytes(copy.seed, localSeed);
-    const fingerprint = fingerprintOf(copy.publicKeyBlob);
-    copy.seed.fill(0);
-    log(`${relay}: Vault Key copy ${fingerprint} ${matches ? 'matches' : 'DOES NOT match'} the local key`);
-    return { relay, eventCreatedAt, matches, fingerprint };
-  } catch (error) {
-    log(`${relay}: Vault Key copy failed to open: ${errorMessage(error)}`);
-    return { relay, eventCreatedAt, matches: false, error: errorMessage(error) };
-  }
-}
-
-function checkAssociatedKey(
-  relay: string,
-  record: AssociatedKeyRecord,
-  passphrase: string,
-  log: ProgressLog,
-): AssociatedKeyCopy {
-  const base = { relay, createdAt: record.createdAt, label: record.label, eventCreatedAt: record.eventCreatedAt };
-  try {
-    const key = parseVaultKey(record.encryptedKey, passphrase);
-    const fingerprint = fingerprintOf(key.publicKeyBlob);
-    key.seed.fill(0);
-    log(`${relay}: associated key ${record.createdAt} (${record.label ?? 'no label'}) opens: ${fingerprint}`);
-    return { ...base, opens: true, fingerprint, rounds: key.rounds };
-  } catch (error) {
-    log(`${relay}: associated key ${record.createdAt} failed to open: ${errorMessage(error)}`);
-    return { ...base, opens: false, error: errorMessage(error) };
-  }
-}
-
 /**
  * Looks for the Vault Key using only the Secret Combinations, then applies
- * Android's ownership check to each copy, newest first.
+ * Android's ownership check to each copy.
  */
 export async function recoverWithSecretCombinations(
   secretCombinations: string,
@@ -254,41 +177,24 @@ export async function recoverWithSecretCombinations(
   const { relays = DEFAULT_BACKUP_RELAYS, fetch = fetchEventsFromRelay, log = () => {} } = options;
   const mnemonic = mnemonicFromSecretCombinations(secretCombinations);
   const identity = identityFromMnemonic(mnemonic);
-  const result: RecoveryResult = { vaultKeyBackupPubkey: identity.pubkey, relays: [], copies: [], recoveredFingerprint: null };
+  const reports: RelayReport[] = [];
   log(`Backup identity from Secret Combinations: ${identity.pubkey}`);
 
-  const candidates: Array<{ relay: string; eventCreatedAt: number; keyText: string }> = [];
+  const candidates: Array<{ source: string; recordVersion: number; keyText: string }> = [];
   try {
     for (const relay of relays) {
       const fetched = await fetchKind(relay, identity, VAULT_KEY_BACKUP_KIND, fetch, log);
-      result.relays.push({ relay, fetches: [fetched.outcome] });
+      reports.push({ relay, fetches: [fetched.outcome] });
       for (const event of fetched.events) {
         const keyText = decodeVaultKeyEvent(event, identity);
         if (keyText === null) fetched.outcome.invalid++;
-        else candidates.push({ relay, eventCreatedAt: event.created_at, keyText });
+        else candidates.push({ source: relay, recordVersion: event.created_at, keyText });
       }
     }
   } finally {
     identity.privateKey.fill(0);
   }
 
-  candidates.sort((a, b) => b.eventCreatedAt - a.eventCreatedAt);
-  for (const candidate of candidates) {
-    const copy: VaultKeyCopy = { relay: candidate.relay, eventCreatedAt: candidate.eventCreatedAt, matches: false };
-    try {
-      const key = parseVaultKey(candidate.keyText, passphrase);
-      copy.fingerprint = fingerprintOf(key.publicKeyBlob);
-      // Decryption proves the passphrase, not ownership: the copy must
-      // re-derive the exact words the user entered.
-      copy.matches = vaultKeyBackupMnemonic(key.seed) === mnemonic;
-      key.seed.fill(0);
-      if (!copy.matches) copy.error = 'Decrypts, but belongs to different Secret Combinations';
-    } catch (error) {
-      copy.error = errorMessage(error);
-    }
-    log(`${copy.relay}: copy from ${candidate.eventCreatedAt}: ${copy.matches ? `accepted ${copy.fingerprint}` : copy.error}`);
-    result.copies.push(copy);
-    if (copy.matches && result.recoveredFingerprint === null) result.recoveredFingerprint = copy.fingerprint ?? null;
-  }
-  return result;
+  const { copies, recoveredFingerprint } = pickRecoveredCopy(candidates, passphrase, mnemonic, log);
+  return { vaultKeyBackupPubkey: identity.pubkey, relays: reports, copies, recoveredFingerprint };
 }

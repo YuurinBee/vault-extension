@@ -6,23 +6,25 @@
 npm install
 npm test              # everything
 npm run test:golden   # only the Android golden-vector gate
-npm run test:live     # opt-in, read-only checks against the production relays (needs network)
+npm run test:live     # opt-in, read-only checks against the production relays and litesync servers (needs network)
 npm run typecheck
 ```
 
 ### Prerequisites
 
 - Node.js 20 or newer.
-- Sibling checkouts of `vault-kotlin` and `meltify-ts` next to this repository:
+- Sibling checkouts of `vault-kotlin`, `meltify-ts` and `brave-sync-ts` next to this repository:
 
   ```
   ZenTenApps/
     vault-extension/   (this repository)
     vault-kotlin/      (golden vectors)
     meltify-ts/        (run `npm ci && npm run build` once)
+    brave-sync-ts/     (branch fix/get-updates-errors; run `npm ci && npm run build` once)
   ```
 
   `meltify-ts` is a `file:../meltify-ts` dependency for now, and the rounds check needs its `feat/kdf-rounds-bounds` branch checked out (until that is released), so its `dist/` must be built before `npm install` here. Its release tags can't be installed yet because they contain no built `dist/`. This changes to a git-tagged dependency once `meltify-ts` gains a `prepare` build script (see [plan](plan.md#7-milestones), M0).
+  `brave-sync-ts` is also a temporary `file:` link: the extension needs its GET_UPDATES error fix (branch `fix/get-updates-errors`), which is not released yet. Its `v*` tags ship a built `dist/`, so it goes back to a tag after the release.
 - Set `VAULT_KOTLIN_DIR` if `vault-kotlin` is somewhere else.
 
 ## Golden-vector gate
@@ -32,12 +34,14 @@ npm run typecheck
 | Test file | Library under test | What it proves |
 | --- | --- | --- |
 | `test/golden/ssh-chain.test.ts` | `meltify-ts`, through `src/crypto/ssh-key.ts` | Encrypted OpenSSH key → seed, 128-round work factor read, public key and `SHA256:` fingerprint; unencrypted keys and wrong passphrases rejected; keys declaring 16, 127, 8193 or 2^32−1 rounds rejected before bcrypt runs; seed ↔ 24 words in both directions; NIP-06 keys from the 24 words; marshal at 128 rounds round-trips |
+| `test/golden/brave-parity.test.ts` | `brave-sync-ts` | Same entropy, auth keypair, client ID, PBKDF2 and scrypt Nigori keys, key name, unique tag and client tag hash as Android's Kotlin Brave client. Android keeps these values in `bravesync/BraveSyncCryptoParityTest.kt`, not in the golden folder, so they are mirrored here and must be kept in step |
 | `test/golden/nip44.test.ts` | `src/crypto/nip44.ts` (wraps `nostr-tools`) | All official NIP-44 v2 vectors (conversation keys, padding, fixed-nonce encryption, long messages, every invalid case); Android's self-encryption smoke vector |
 
 ### Not covered yet
 
 - `get_message_keys` is not asserted directly: nostr-tools does not export that step. The fixed-nonce `encrypt_decrypt` payloads depend on it, so a wrong derivation still fails them.
-- The `vkbckp` backup seed, the Nostr record contract and Brave Sync records have no Android vectors yet. The `vkbckp` formula is pinned independently in `test/backup/identities.test.ts`, and the Nostr records are tested against events built the way Android's `BackupService` builds them. Real Android output is checked only by the [Nostr spike](nostr-spike.md) run against an Android-created Vault.
+- The `vkbckp` backup seed, the Nostr record contract and Brave Sync records have no Android vectors yet. The `vkbckp` formula is pinned independently in `test/backup/identities.test.ts`. The records are tested against Nostr events built the way Android's `BackupService` builds them and Brave entries shaped as `BraveSyncBackupService` writes them. Real Android output is checked only by the [backup spike](backup-spike.md) run against an Android-created Vault.
+- Byte-level Brave password entities (field layout and notes) are not compared with Android's `PasswordEntityCodec` yet. Reading only needs the decrypted fields, which both sides take from the same Chromium schema; writing in M2/M3 needs that comparison.
 
 ## Nostr backup reading
 
@@ -49,6 +53,15 @@ npm run typecheck
 | `test/backup/identities.test.ts` | `vkbckp` = `mnemonic(SHA256(SHA256("vkbckp") ‖ seed))`; key identity equals the golden NIP-06 key |
 | `test/crypto/ssh-key-text.test.ts` | `parseVaultKey` accepts PEM, bare Base64, export text with metadata, and JSON, like `SshKeyCodec.decodePem` |
 | `test/live/relays.test.ts` | Opt-in (`npm run test:live`). A random identity reads from kbckp1 and kbckp2 with NIP-42 and gets EOSE; kbckp1 without auth gives `RelayAuthError`. Read-only |
+
+## Brave Sync backup reading
+
+| Test file | What it proves |
+| --- | --- |
+| `test/brave/sync-code.test.ts` | 25th word as in Android's `SeedifyTest.kt`: last word on day 2047, wrap to "abandon" on days 2048 and 4096, rollover at 2027-12-17T12:00Z, pre-epoch dates rejected; Sync code = `vkbckp` words + 25th word |
+| `test/brave/backup-records.test.ts` | `BraveSyncBackupService.keyId` and `notesText`: URL and username must match; Vault Key record has no note; at most one note on associated keys; only `label:<name>` with no surrounding space is a label |
+| `test/backup/brave-backup-reader.test.ts` | Both Brave read paths over a fake lister with the golden encrypted key: one Sync code for every endpoint; Vault Key and labelled associated keys read; non-Vault records and undecryptable records counted; a server with no chain is reachable but empty; Recover order is per endpoint, newest first, and never across endpoints |
+| `test/live/brave.test.ts` | Opt-in (`npm run test:live`). A random Sync code on litesync1 and litesync2 reads as `chainInitialized: false`; a wrong endpoint path is a failure, not an empty chain. Only GET_UPDATES is sent |
 
 ## Key parsing policy
 

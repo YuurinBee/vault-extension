@@ -1,5 +1,5 @@
 /**
- * Builds the throwaway M0 Nostr spike into `dist/nostr-spike/`, ready for
+ * Builds the throwaway M0 backup spike into `dist/backup-spike/`, ready for
  * chrome://extensions → "Load unpacked". Not the real extension build.
  */
 import { build } from 'esbuild';
@@ -8,8 +8,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const src = resolve(root, 'spike/nostr');
-const out = resolve(root, 'dist/nostr-spike');
+const src = resolve(root, 'spike/backup');
+const out = resolve(root, 'dist/backup-spike');
 
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });

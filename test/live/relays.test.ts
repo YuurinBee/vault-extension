@@ -12,7 +12,7 @@ import { DEFAULT_BACKUP_RELAYS } from '../../src/backup/nostr-backup-reader.js';
 import { VAULT_KEY_BACKUP_KIND } from '../../src/nostr/backup-records.js';
 import { RelayAuthError, fetchEventsFromRelay } from '../../src/nostr/relay-fetch.js';
 
-const live = process.env.NOSTR_LIVE === '1';
+const live = process.env.VAULT_LIVE_TESTS === '1';
 
 describe.skipIf(!live)('production backup relays (live, read-only)', () => {
   it.each(DEFAULT_BACKUP_RELAYS)('%s answers an authenticated query with EOSE', async (url) => {

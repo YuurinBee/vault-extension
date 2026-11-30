@@ -12,13 +12,14 @@
     "test:golden": "vitest run test/golden",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:spike": "node scripts/build-spike.mjs",
-    "test:live": "NOSTR_LIVE=1 vitest run test/live"
+    "test:live": "VAULT_LIVE_TESTS=1 vitest run test/live"
   },
   "dependencies": {
-    "meltify-ts": "file:../meltify-ts",
-    "nostr-tools": "2.23.9",
     "@noble/hashes": "2.0.1",
-    "@scure/bip39": "2.0.1"
+    "@scure/bip39": "2.0.1",
+    "brave-sync-ts": "file:../brave-sync-ts",
+    "meltify-ts": "file:../meltify-ts",
+    "nostr-tools": "2.23.9"
   },
   "devDependencies": {
     "@types/node": "22.19.1",

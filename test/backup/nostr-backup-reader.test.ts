@@ -71,10 +71,10 @@ describe('readWithVaultKey', () => {
 
     expect(result.vaultKeyFingerprint).toBe(goldenFingerprint);
     expect(result.vaultKeyCopies).toEqual([
-      { relay: RELAY_A, eventCreatedAt: 100, matches: true, fingerprint: result.vaultKeyFingerprint },
+      { source: RELAY_A, recordVersion: 100, matches: true, fingerprint: result.vaultKeyFingerprint },
     ]);
     expect(result.associatedKeys).toMatchObject([
-      { relay: RELAY_A, createdAt: '1764000000123456', label: 'Laptop', opens: true, rounds: 128 },
+      { source: RELAY_A, createdAt: '1764000000123456', label: 'Laptop', opens: true, rounds: 128 },
     ]);
     expect(result.relays[1]!.fetches.every((f) => !f.ok && f.error?.includes('offline'))).toBe(true);
     // Kind 37801 is asked for under the backup identity, 37802 under the key's own, both authenticated.
@@ -141,7 +141,7 @@ describe('recoverWithSecretCombinations', () => {
       [RELAY_B]: [vaultKeyRecord(identity, singleLineBase64(vaultKeyPem), 100)],
     });
     const result = await recoverWithSecretCombinations(words, PASSPHRASE, { relays: [RELAY_A, RELAY_B], fetch });
-    expect(result.copies.map((c) => [c.relay, c.matches])).toEqual([
+    expect(result.copies.map((c) => [c.source, c.matches])).toEqual([
       [RELAY_A, false],
       [RELAY_B, true],
     ]);
