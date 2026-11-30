@@ -2,7 +2,7 @@
 
 A Chromium (Manifest V3) browser extension that works as a companion to the ZenTen Vault Android app. It logs in to an existing Vault, creates and restores associated SSH keys, and backs them up to the same Nostr relays and Brave Sync servers as the Android app, so both apps share one vault.
 
-> **Plan approved (2026-11-27). Milestone M0 in progress.** The golden-vector harness passes, and a throwaway spike extension reads backups from the Nostr relays and the Brave Sync servers. There is no real extension yet.
+> **Plan approved (2026-11-27). M0 closed (2026-11-30); M1 in progress.** The golden-vector harness passes, and a throwaway spike extension read Android-written backups from all four Nostr relay and Brave Sync servers. The real extension is being built in M1.
 
 ## Documentation
 

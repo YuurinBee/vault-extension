@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0 (spike gate met on 2026-11-30; waiting on the `brave-sync-ts` fix release).
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M1 (extension shell). M0 closed on 2026-11-30.
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -25,7 +25,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Product role | Companion to the Android app | Logs in to an existing Vault; not a standalone vault |
 | Browsers | Chromium only (Chrome, Brave, Edge), Manifest V3 | Firefox and Safari later |
 | Distribution | Sideloaded in developer mode through the client pilot; unlisted Chrome Web Store listing after the M5 security review | No store review or automatic updates until then |
-| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. For now both are local `file:` links: `meltify-ts` (2026-11-27) because its release tags hold no built `dist/` and the rounds check is unreleased; `brave-sync-ts` (2026-11-30) because the GET_UPDATES error fix on branch `fix/get-updates-errors` is unreleased. Its `v*` tags do ship `dist/`, so it returns to a tag once the fix is released |
+| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. `brave-sync-ts` is pinned to `v1.0.4` (2026-11-30), which carries the GET_UPDATES error fix. `meltify-ts` is still a local `file:` link until its branches `feat/kdf-rounds-bounds` (rounds check) and `fix/git-install-build` (`prepare` build, so tags install) are merged and released |
 | UI framework | Preact | About 4 KB; keeps the bundle small beside the zxcvbn dictionaries |
 | Vault Key setup | Login with QR Code, Paste VaultKey, Recover VaultKey | No Create VaultKey |
 | Associated keys | Create, restore, list, view | New keys reach Android on its next sync |
@@ -168,16 +168,17 @@ No dates yet. Each milestone ends with its gate.
 
 1. **M0 – Library work and spike**
     - [x] Add the 128–8192 rounds range check to `meltify-ts` parsing (2026-11-27): opt-in `rounds` option on branch `feat/kdf-rounds-bounds`, checked before bcrypt; enforced in the extension by `parseVaultKey`. Not yet merged or released upstream; the local `file:` link uses the branch.
-    - [ ] Make `meltify-ts` installable as a git-tagged dependency (add a `prepare` build script), replacing the temporary `file:../meltify-ts` link. Deferred by choice; `brave-sync-ts` tags may need the same fix.
+    - [x] Make `meltify-ts` installable as a git-tagged dependency (2026-11-30): branch `fix/git-install-build` adds a `prepare` build script and a `files` list; installing the branch from git gives a working package. `brave-sync-ts` tags already ship `dist/`, so it needs no such change.
+    - [ ] Follow-up, not gating M1: merge and release `meltify-ts` `feat/kdf-rounds-bounds` and `fix/git-install-build`, then replace the `file:../meltify-ts` link with the new `v*` tag.
     - [x] Brave Sync library work (2026-11-30). Endpoints need no change (`serverUrl`); the 25th word and record contract went into the extension instead (see Decisions). One real upstream bug found and fixed on `brave-sync-ts` branch `fix/get-updates-errors`: `fetchNigoriSettings` swallowed every error and no reader checked the server `errorCode`, so an unreachable or throttled server looked like an empty chain.
-    - [ ] Push, review and release `brave-sync-ts` `fix/get-updates-errors`, then pin the extension to the new `v*` tag.
+    - [x] Release `brave-sync-ts` `fix/get-updates-errors` and pin the extension to it (2026-11-30): merged as PR #11, released as `v1.0.4`; unit and live tests pass against the tag. Installing the tag exposed another upstream bug: the generated protobuf files import siblings without `.js`, so Node cannot load `dist/` without a bundler. Fixed on branch `fix/esm-proto-imports`; until it is released, `vitest.config.ts` inlines the package ([testing](testing.md#prerequisites)).
     - [x] Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/` (2026-11-27): all 109 checks pass; see [testing](testing.md).
     - [x] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server (2026-11-30: all four servers, both paths).
         - [x] Nostr half built (2026-11-27): the spike reads both record kinds from kbckp1 and kbckp2 in the service worker, with NIP-42 auth, for both the Vault Key and the Secret Combinations paths.
         - [x] Brave half built (2026-11-30): the same spike lists litesync1 and litesync2 with the run's Sync code, by both paths. Both halves were checked in headless Chromium with the golden test key and test words, which have no records. See [backup spike](backup-spike.md).
         - [x] Vault Key path against a real Android Vault (2026-11-30): Vault Key and associated key read and verified on all four servers ([results](backup-spike.md#run-against-a-real-android-vault-2026-11-30-vault-key-path)). kbckp2 needed the relay client to resend its REQ after NIP-42 auth.
         - [x] Recover path against the same Vault (2026-11-30): every server's copy passed the ownership check, and the backup identity derived from the words equals the one derived from the key.
-    - Gate: vectors pass; the spike reads Android-written records.
+    - Gate: vectors pass; the spike reads Android-written records. **Met 2026-11-30; M0 closed.**
 2. **M1 – Extension shell**
     - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
     - Storage layer, session, idle lock, unlock screen.

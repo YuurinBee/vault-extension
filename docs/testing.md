@@ -13,18 +13,17 @@ npm run typecheck
 ### Prerequisites
 
 - Node.js 20 or newer.
-- Sibling checkouts of `vault-kotlin`, `meltify-ts` and `brave-sync-ts` next to this repository:
+- Sibling checkouts of `vault-kotlin` and `meltify-ts` next to this repository:
 
   ```
   ZenTenApps/
     vault-extension/   (this repository)
     vault-kotlin/      (golden vectors)
     meltify-ts/        (run `npm ci && npm run build` once)
-    brave-sync-ts/     (branch fix/get-updates-errors; run `npm ci && npm run build` once)
   ```
 
   `meltify-ts` is a `file:../meltify-ts` dependency for now, and the rounds check needs its `feat/kdf-rounds-bounds` branch checked out (until that is released), so its `dist/` must be built before `npm install` here. Its release tags can't be installed yet because they contain no built `dist/`. This changes to a git-tagged dependency once `meltify-ts` gains a `prepare` build script (see [plan](plan.md#7-milestones), M0).
-  `brave-sync-ts` is also a temporary `file:` link: the extension needs its GET_UPDATES error fix (branch `fix/get-updates-errors`), which is not released yet. Its `v*` tags ship a built `dist/`, so it goes back to a tag after the release.
+  `brave-sync-ts` is installed from its `v1.0.4` git tag (over SSH, so GitHub access to `ZenTenApp/brave-sync-ts` is needed); no sibling checkout is required. That release's generated protobuf files import siblings without a `.js` extension, which Node's ESM resolver rejects, so `vitest.config.ts` lists the package under `server.deps.inline` to let Vite resolve them. The extension bundle is unaffected because esbuild resolves them. Drop the workaround once a release includes upstream branch `fix/esm-proto-imports`.
 - Set `VAULT_KOTLIN_DIR` if `vault-kotlin` is somewhere else.
 
 ## Golden-vector gate

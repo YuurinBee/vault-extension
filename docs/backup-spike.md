@@ -93,13 +93,13 @@ Any of these on records Android wrote is a compatibility bug to investigate befo
 
 For recovery this means "server down" becomes "no backup". On the write path, `pushPassword` and `BraveSyncClient.connect` would answer such a failure by trying to initialize a second Nigori on an existing chain.
 
-**Fix:** branch `fix/get-updates-errors` in `brave-sync-ts`, not yet pushed.
+**Fix:** branch `fix/get-updates-errors` in `brave-sync-ts`, merged as PR #11 and released in `v1.0.4`.
 
 - `fetchNigoriSettings` now throws on transport, HTTP and server errors and returns `null` only for an answered request with no Nigori.
 - Every reader checks `errorCode` through the new `assertGetUpdatesSucceeded`.
 - Tests fail without the fix and pass with it.
 
-The extension links that branch with `file:../brave-sync-ts` until it is released.
+The extension pins `v1.0.4`, and `test/live/brave.test.ts` passes against it.
 
 ## Findings so far
 
@@ -146,6 +146,5 @@ Run with the 24 Secret Combinations and the passphrase against the same Vault:
 
 ### Still open
 
-- Release the `brave-sync-ts` fix and pin the extension to its tag.
 - Whether WebSocket traffic alone keeps a long run alive (Chrome 116+ should allow this).
-- `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded before M1.
+- `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded. Carried into M1 (see [plan](plan.md#7-milestones)).
