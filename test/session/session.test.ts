@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import type { VaultState } from '../../src/messages.js';
+import {
+  fingerprintOfVaultKey,
+  IDLE_LOCK_MS,
+  SESSION_STORAGE_KEY,
+  SessionManager,
+  type SessionDeps,
+} from '../../src/session/session.js';
+import { MemoryStorageArea } from '../../src/storage/area.js';
+import { VAULT_KEY_STORAGE_KEY, type VaultKeyRecord } from '../../src/storage/vault-key-record.js';
+import { cryptoVectors, ENCRYPTED_FIXTURE_PASSPHRASE } from '../golden/vectors.js';
+import { KeyParseError, UnsupportedKdfRoundsError } from 'meltify-ts';
+
+const FINGERPRINT = 'SHA256:test-fingerprint';
+const PASSPHRASE = 'correct horse battery staple';
+const START = Date.UTC(2026, 10, 30, 12);
+
+/**
+ * A SessionManager over in-memory storage, a settable clock, a recorded alarm
+ * and a fake decryption (real bcrypt is covered once, below).
+ */
+function setup(options: { withVault?: boolean; decrypt?: SessionDeps['decryptFingerprint'] } = {}) {
+  const local = new MemoryStorageArea();
+  const session = new MemoryStorageArea();
+  const clock = { now: START };
+  const alarm: { at: number | null } = { at: null };
+  const notifications: VaultState[] = [];
+  if (options.withVault ?? true) {
+    const record: VaultKeyRecord = { version: 1, container: 'CONTAINER', fingerprint: FINGERPRINT };
+    void local.set({ [VAULT_KEY_STORAGE_KEY]: record });
+  }
+  const manager = new SessionManager({
+    local,
+    session,
+    now: () => clock.now,
+    scheduleIdleCheck: async (at) => {
+      alarm.at = at;
+    },
+    cancelIdleCheck: async () => {
+      alarm.at = null;
+    },
+    notifyStateChanged: (state) => notifications.push(state),
+    decryptFingerprint:
+      options.decrypt ??
+      ((container, passphrase) => {
+        if (container !== 'CONTAINER') throw new KeyParseError('could not parse key');
+        if (passphrase !== PASSPHRASE) throw new KeyParseError('incorrect passphrase or corrupted key');
+        return FINGERPRINT;
+      }),
+  });
+  return { manager, local, session, clock, alarm, notifications };
+}
+
+describe('SessionManager', () => {
+  it('starts locked when a Vault Key is stored, and reports no vault otherwise', async () => {
+    expect(await setup().manager.getState()).toEqual({ status: 'locked', fingerprint: FINGERPRINT });
+    expect(await setup({ withVault: false }).manager.getState()).toEqual({ status: 'no-vault' });
+  });
+
+  it('unlocks with the right passphrase, keeps it in session storage only, and arms the idle alarm', async () => {
+    const { manager, local, session, alarm, notifications } = setup();
+    const result = await manager.unlock(PASSPHRASE);
+    const unlocked = { status: 'unlocked', fingerprint: FINGERPRINT, idleLockAt: START + IDLE_LOCK_MS };
+    expect(result).toEqual({ ok: true, state: unlocked });
+    expect(session.data.get(SESSION_STORAGE_KEY)).toEqual({ passphrase: PASSPHRASE, unlockedAt: START, lastActivityAt: START });
+    expect(JSON.stringify([...local.data])).not.toContain(PASSPHRASE);
+    expect(alarm.at).toBe(START + IDLE_LOCK_MS);
+    expect(notifications).toEqual([unlocked]);
+  });
+
+  it.each([
+    ['a wrong passphrase', 'wrong', { code: 'wrong-passphrase' }],
+    ['an empty passphrase', '', { code: 'empty-passphrase' }],
+  ])('refuses %s and stays locked', async (_name, passphrase, failure) => {
+    const { manager, session, alarm, notifications } = setup();
+    expect(await manager.unlock(passphrase)).toEqual({
+      ok: false,
+      failure,
+      state: { status: 'locked', fingerprint: FINGERPRINT },
+    });
+    expect(session.data.size).toBe(0);
+    expect(alarm.at).toBeNull();
+    expect(notifications).toEqual([]);
+  });
+
+  it('refuses to unlock without a stored Vault Key', async () => {
+    const { manager } = setup({ withVault: false });
+    expect(await manager.unlock(PASSPHRASE)).toMatchObject({ ok: false, failure: { code: 'no-vault' } });
+  });
+
+  it('reports the declared work factor when it is outside 128–8192', async () => {
+    const { manager } = setup({
+      decrypt: () => {
+        throw new UnsupportedKdfRoundsError(16, 128, 8192);
+      },
+    });
+    expect(await manager.unlock(PASSPHRASE)).toMatchObject({
+      ok: false,
+      failure: { code: 'unsupported-rounds', declaredRounds: 16 },
+    });
+  });
+
+  it('refuses a container that decrypts to a different key than the record describes', async () => {
+    const { manager, session } = setup({ decrypt: () => 'SHA256:some-other-key' });
+    expect(await manager.unlock(PASSPHRASE)).toMatchObject({ ok: false, failure: { code: 'corrupt-vault-key' } });
+    expect(session.data.size).toBe(0);
+  });
+
+  it('treats an invalid stored record as no vault and refuses to unlock it', async () => {
+    const { manager, local } = setup();
+    await local.set({ [VAULT_KEY_STORAGE_KEY]: { version: 99 } });
+    expect(await manager.getState()).toEqual({ status: 'no-vault' });
+    expect(await manager.unlock(PASSPHRASE)).toMatchObject({ ok: false, failure: { code: 'corrupt-vault-key' } });
+  });
+
+  it('lets unexpected decryption errors propagate instead of calling them a wrong passphrase', async () => {
+    const { manager } = setup({
+      decrypt: () => {
+        throw new TypeError('bug');
+      },
+    });
+    await expect(manager.unlock(PASSPHRASE)).rejects.toThrow('bug');
+  });
+
+  it('locks on request: wipes session storage and the alarm, and notifies pages', async () => {
+    const { manager, session, alarm, notifications } = setup();
+    await manager.unlock(PASSPHRASE);
+    await session.set({ somethingAddedLater: 1 });
+    expect(await manager.lock()).toEqual({ status: 'locked', fingerprint: FINGERPRINT });
+    expect(session.data.size).toBe(0);
+    expect(alarm.at).toBeNull();
+    expect(notifications.at(-1)).toEqual({ status: 'locked', fingerprint: FINGERPRINT });
+  });
+
+  it('does not notify when locking an already locked session', async () => {
+    const { manager, notifications } = setup();
+    await manager.lock();
+    expect(notifications).toEqual([]);
+  });
+
+  describe('idle lock after 5 minutes without use', () => {
+    it('stays unlocked just before the deadline and locks at it, even before the alarm fires', async () => {
+      const { manager, clock, session } = setup();
+      await manager.unlock(PASSPHRASE);
+      clock.now = START + IDLE_LOCK_MS - 1;
+      expect((await manager.getState()).status).toBe('unlocked');
+      clock.now = START + IDLE_LOCK_MS;
+      expect(await manager.getState()).toEqual({ status: 'locked', fingerprint: FINGERPRINT });
+      expect(session.data.size).toBe(0);
+    });
+
+    it('moves the deadline on activity', async () => {
+      const { manager, clock } = setup();
+      await manager.unlock(PASSPHRASE);
+      clock.now = START + 4 * 60_000;
+      expect(await manager.recordActivity()).toMatchObject({ status: 'unlocked', idleLockAt: clock.now + IDLE_LOCK_MS });
+      clock.now = START + IDLE_LOCK_MS + 60_000;
+      expect((await manager.getState()).status).toBe('unlocked');
+    });
+
+    it('ignores activity while locked, and activity cannot revive an expired session', async () => {
+      const { manager, clock, session } = setup();
+      expect(await manager.recordActivity()).toEqual({ status: 'locked', fingerprint: FINGERPRINT });
+      await manager.unlock(PASSPHRASE);
+      clock.now = START + IDLE_LOCK_MS;
+      expect(await manager.recordActivity()).toEqual({ status: 'locked', fingerprint: FINGERPRINT });
+      expect(session.data.size).toBe(0);
+    });
+
+    it('re-arms the alarm for the moved deadline when it fires early', async () => {
+      const { manager, clock, alarm } = setup();
+      await manager.unlock(PASSPHRASE);
+      clock.now = START + 3 * 60_000;
+      await manager.recordActivity();
+      expect(alarm.at).toBe(START + IDLE_LOCK_MS); // activity does not touch the alarm
+      clock.now = START + IDLE_LOCK_MS;
+      await manager.onIdleAlarm();
+      expect(alarm.at).toBe(START + 3 * 60_000 + IDLE_LOCK_MS);
+      expect((await manager.getState()).status).toBe('unlocked');
+    });
+
+    it('locks and notifies when the alarm fires after the deadline', async () => {
+      const { manager, clock, alarm, notifications } = setup();
+      await manager.unlock(PASSPHRASE);
+      clock.now = START + IDLE_LOCK_MS + 30_000;
+      await manager.onIdleAlarm();
+      expect(alarm.at).toBeNull();
+      expect(notifications.at(-1)).toEqual({ status: 'locked', fingerprint: FINGERPRINT });
+    });
+  });
+
+  it('survives a service-worker restart: a new manager over the same storage is still unlocked', async () => {
+    const first = setup();
+    await first.manager.unlock(PASSPHRASE);
+    const restarted = new SessionManager({
+      local: first.local,
+      session: first.session,
+      now: () => first.clock.now,
+      scheduleIdleCheck: async () => {},
+      cancelIdleCheck: async () => {},
+      notifyStateChanged: () => {},
+      decryptFingerprint: () => {
+        throw new Error('a restart must not need the passphrase again');
+      },
+    });
+    expect((await restarted.getState()).status).toBe('unlocked');
+  });
+
+  it('locks on browser startup', async () => {
+    const { manager, session, alarm } = setup();
+    await manager.unlock(PASSPHRASE);
+    await manager.onBrowserStartup();
+    expect(session.data.size).toBe(0);
+    expect(alarm.at).toBeNull();
+  });
+
+  it('serializes an idle lock behind an unlock that is still in progress', async () => {
+    const { manager, clock } = setup();
+    // Both calls start together; the lock must observe the finished unlock.
+    const unlock = manager.unlock(PASSPHRASE);
+    const lock = manager.lock();
+    expect((await unlock).ok).toBe(true);
+    expect((await lock).status).toBe('locked');
+    clock.now += 1;
+    expect((await manager.getState()).status).toBe('locked');
+  });
+});
+
+describe('fingerprintOfVaultKey (real decryption)', () => {
+  const [vector] = cryptoVectors.vectors;
+
+  it('opens the Android golden key and returns its fingerprint', () => {
+    expect(fingerprintOfVaultKey(cryptoVectors.keys.encryptedEd25519Pem, ENCRYPTED_FIXTURE_PASSPHRASE)).toBe(
+      vector!.sshFingerprint,
+    );
+  });
+
+  it('throws KeyParseError on a wrong passphrase', () => {
+    expect(() => fingerprintOfVaultKey(cryptoVectors.keys.encryptedEd25519Pem, 'wrong')).toThrow(KeyParseError);
+  });
+});

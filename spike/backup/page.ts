@@ -53,7 +53,7 @@ $<HTMLFormElement>('form').addEventListener('submit', async (event) => {
   // Clear the inputs: the worker holds its own copy for the run.
   passphrase.value = '';
   secret.value = '';
-  const reply = await chrome.runtime.sendMessage<{ accepted: boolean; reason?: string }>(message);
+  const reply = await chrome.runtime.sendMessage<StartRunMessage, { accepted: boolean; reason?: string }>(message);
   if (!reply?.accepted) alert(reply?.reason ?? 'The worker did not accept the run');
 });
 

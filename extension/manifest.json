@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "ZenTen Vault",
+  "version": "0.0.0",
+  "description": "Companion to the ZenTen Vault Android app: unlock your Vault and manage its SSH keys in the browser.",
+  "minimum_chrome_version": "120",
+  "background": { "service_worker": "service-worker.js", "type": "module" },
+  "action": { "default_title": "ZenTen Vault", "default_popup": "popup.html" },
+  "permissions": ["storage", "alarms"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}

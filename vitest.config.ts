@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
+    // Browser tests need a build and Chromium; they run with `npm run test:e2e`.
+    exclude: ['test/e2e/**', 'node_modules/**'],
     // bcrypt_pbkdf at 128 rounds is deliberately slow; give it room on CI machines.
     testTimeout: 30_000,
     server: {
