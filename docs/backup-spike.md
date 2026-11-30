@@ -115,7 +115,9 @@ Checked with the golden test key and the all-`abandon…art` test words, which h
 | Worker lifetime: 45 s gap with a storage write every 10 s | Run completed. Extension API calls reset the idle timer. |
 | Worker lifetime: 45 s gap with nothing happening | Worker stopped partway; no result was ever written. |
 
-### Run against a real Android Vault (2026-11-30, Vault Key path)
+### Run against a real Android Vault (2026-11-30)
+
+#### Vault Key path
 
 The first check against records Android wrote. One Vault Key and one associated key, read from all four servers:
 
@@ -133,11 +135,17 @@ No record was invalid, not a Vault record, or undecryptable. This confirms again
 - the Brave Sync code, auth and Nigori keys;
 - both record contracts.
 
+#### Recover path
+
+Run with the 24 Secret Combinations and the passphrase against the same Vault:
+
+- Every server returned one Vault Key copy, and each copy passed the ownership check: it decrypted with the passphrase and re-derived the entered words. `recoveredFingerprint` is the Vault Key's fingerprint on every server.
+- The backup identity derived from the words (`d91325ea…`) equals the one the Vault Key path derived from the key. That proves directly that the `vkbckp` derivation matches Android's.
+
 **Consequence for M4:** the consolidation engine must not sit silent for 30 s, for example in a retry back-off. It should persist progress so a restarted worker can resume.
 
 ### Still open
 
-- **Main gate, remaining part:** run the Recover path (Secret Combinations) against the same Vault.
 - Release the `brave-sync-ts` fix and pin the extension to its tag.
 - Whether WebSocket traffic alone keeps a long run alive (Chrome 116+ should allow this).
 - `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded before M1.

@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0 (backup spike reads both Nostr and Brave Sync; waiting on a run against an Android-written backup).
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0 (spike gate met on 2026-11-30; waiting on the `brave-sync-ts` fix release).
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -172,11 +172,11 @@ No dates yet. Each milestone ends with its gate.
     - [x] Brave Sync library work (2026-11-30). Endpoints need no change (`serverUrl`); the 25th word and record contract went into the extension instead (see Decisions). One real upstream bug found and fixed on `brave-sync-ts` branch `fix/get-updates-errors`: `fetchNigoriSettings` swallowed every error and no reader checked the server `errorCode`, so an unreachable or throttled server looked like an empty chain.
     - [ ] Push, review and release `brave-sync-ts` `fix/get-updates-errors`, then pin the extension to the new `v*` tag.
     - [x] Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/` (2026-11-27): all 109 checks pass; see [testing](testing.md).
-    - [ ] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
+    - [x] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server (2026-11-30: all four servers, both paths).
         - [x] Nostr half built (2026-11-27): the spike reads both record kinds from kbckp1 and kbckp2 in the service worker, with NIP-42 auth, for both the Vault Key and the Secret Combinations paths.
         - [x] Brave half built (2026-11-30): the same spike lists litesync1 and litesync2 with the run's Sync code, by both paths. Both halves were checked in headless Chromium with the golden test key and test words, which have no records. See [backup spike](backup-spike.md).
         - [x] Vault Key path against a real Android Vault (2026-11-30): Vault Key and associated key read and verified on all four servers ([results](backup-spike.md#run-against-a-real-android-vault-2026-11-30-vault-key-path)). kbckp2 needed the relay client to resend its REQ after NIP-42 auth.
-        - [ ] Recover path against the same Vault.
+        - [x] Recover path against the same Vault (2026-11-30): every server's copy passed the ownership check, and the backup identity derived from the words equals the one derived from the key.
     - Gate: vectors pass; the spike reads Android-written records.
 2. **M1 – Extension shell**
     - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
