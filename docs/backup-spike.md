@@ -108,7 +108,7 @@ Checked with the golden test key and the all-`abandon…art` test words, which h
 | Check | Result |
 | --- | --- |
 | kbckp1 (`wss://kbckp1.zentext.me`) | Sends AUTH on connect and refuses the first REQ with `auth-required:`. Our NIP-42 auth is accepted and the retried REQ ends in EOSE. Without a key, the spike reports an auth error, not "no backup". |
-| kbckp2 (`wss://kbckp2.nostr.box`) | Sends AUTH but answers without needing it. |
+| kbckp2 (`wss://kbckp2.nostr.box`) | Sends AUTH on connect and never refuses a REQ, but answers a REQ sent before auth completes with EOSE and **no** events, even when the owner has records there. The client asks again once authenticated. |
 | litesync1 and litesync2 | Accept our auth token from the worker. An unknown Sync code reads as `chainInitialized: false`; a wrong path is reported as a failure. litesync2 already has a chain (no records) for the public test words, which exercised Nigori key derivation in the worker. |
 | Brave parity with Android (`test/golden/brave-parity.test.ts`) | `brave-sync-ts` gives the same entropy, auth keypair, client ID, PBKDF2 and scrypt Nigori keys, key name, unique tag and client tag hash as Android's `BraveSyncCryptoParityTest.kt`. |
 | Inside an MV3 service worker | Both paths complete on all four backends. A relay or litesync round trip takes about 1 s; bcrypt at 128 rounds takes about 1.3 s. The worker bundle is 751 KB unminified. |
