@@ -14,10 +14,13 @@
  * - its auto-auth rethrows a rejected AUTH as an unhandled promise rejection;
  * - reconnect and ping timers are unwanted in a short-lived service worker.
  *
- * Protected relays (such as kbckp1) answer the first REQ with
- * `CLOSED auth-required:` and send an AUTH challenge. When a private key is
- * given, we answer every challenge with a signed kind-22242 event, wait for the
- * relay's OK and resend the REQ once on the same connection.
+ * NIP-42: when a private key is given, we answer every AUTH challenge with a
+ * signed kind-22242 event. Relays protect reads in two ways, and both end with
+ * one resend of the REQ, on the same connection, after the relay's AUTH OK:
+ * - kbckp1 refuses the first REQ with `CLOSED auth-required:`;
+ * - kbckp2 challenges on connect but answers a REQ sent before auth with an
+ *   EOSE and no events. It holds the owner's events, so a REQ answered before
+ *   auth completed cannot be trusted as "nothing stored".
  */
 import { finalizeEvent, verifyEvent, type Event } from 'nostr-tools/pure';
 import { makeAuthEvent } from 'nostr-tools/nip42';
@@ -110,6 +113,8 @@ export function fetchEventsFromRelay(options: RelayFetchOptions): Promise<Event[
     // once auth is accepted. `retried` stops an endless auth loop.
     let awaitingAuthToRetry = false;
     let retried = false;
+    // Whether the current REQ was sent after the relay accepted our AUTH.
+    let requestSentAuthenticated = false;
 
     const finish = (error: Error | null) => {
       if (settled) return;
@@ -131,6 +136,7 @@ export function fetchEventsFromRelay(options: RelayFetchOptions): Promise<Event[
     }, timeoutMs);
 
     const sendRequest = () => {
+      requestSentAuthenticated = authState === 'accepted';
       subscriptionId = randomSubscriptionId();
       socket.send(JSON.stringify(['REQ', subscriptionId, ...filters]));
     };
@@ -163,6 +169,20 @@ export function fetchEventsFromRelay(options: RelayFetchOptions): Promise<Event[
       // Resend now if auth already succeeded; otherwise the OK handler resends.
       if (authState === 'accepted') sendRequest();
       else awaitingAuthToRetry = true;
+    };
+
+    const onEose = () => {
+      // The relay challenged us but answered a REQ sent before auth finished:
+      // ask again once authenticated, keeping the events already received.
+      if (authPrivateKey && authState !== 'none' && !requestSentAuthenticated && !retried) {
+        retried = true;
+        socket.send(JSON.stringify(['CLOSE', subscriptionId]));
+        subscriptionId = null;
+        if (authState === 'accepted') sendRequest();
+        else awaitingAuthToRetry = true;
+        return;
+      }
+      finish(null);
     };
 
     const onOk = (eventId: string, accepted: boolean, message: string) => {
@@ -225,7 +245,7 @@ export function fetchEventsFromRelay(options: RelayFetchOptions): Promise<Event[
           if (a === subscriptionId) onEvent(b);
           break;
         case 'EOSE':
-          if (a === subscriptionId) finish(null);
+          if (a === subscriptionId) onEose();
           break;
         case 'CLOSED':
           if (a === subscriptionId) onClosed(typeof b === 'string' ? b : '');

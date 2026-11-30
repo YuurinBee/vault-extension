@@ -69,7 +69,11 @@ Any of these on records Android wrote is a compatibility bug to investigate befo
   - It rethrows a rejected AUTH as an unhandled promise rejection.
   - It runs reconnect and ping timers that a short-lived worker does not want.
   - Our client is about 150 lines and covers both observed auth orderings.
-- **Auth like Android.** Every challenge is answered when a key is supplied. A `CLOSED auth-required:` is retried once, after the AUTH `OK`, on the same connection. Each kind is fetched and authenticated under its own identity.
+- **Auth like Android.** Every challenge is answered when a key is supplied, and each kind is fetched and authenticated under its own identity. A REQ is resent once, after the AUTH `OK`, on the same connection, in two cases:
+  - the relay refused it with `CLOSED auth-required:` (kbckp1);
+  - the relay challenged us but answered a REQ sent before auth finished (kbckp2), because such an answer can hide the owner's events.
+
+  A relay that challenges but never acknowledges the AUTH now times out ("could not check") instead of returning its unauthenticated answer.
 - **Errors stay distinct.** An empty list means the relay answered with nothing. Timeouts, connection failures, auth failures and other `CLOSED` reasons throw typed errors.
 - **Relay URL in the AUTH event** is the configured URL (`wss://kbckp1.zentext.me`, no trailing slash). kbckp1 accepts it.
 
@@ -134,7 +138,7 @@ No record was invalid, not a Vault record, or undecryptable. This confirms again
 ### Still open
 
 - **Main gate, remaining part:** run the Recover path (Secret Combinations) against the same Vault.
-- **kbckp2 is empty for this Vault.** Either Android's writes to kbckp2 failed, or kbckp2 shows events only to an authenticated owner and our REQ, sent before the AUTH `OK`, was answered first. Check Android's backup status for kbckp2. If Android reports success there, make the relay client wait for the AUTH `OK` before sending the REQ when a challenge arrives first.
+- **kbckp2 was empty for this Vault although Android reports it backed up.** Most likely kbckp2 hides events from a REQ answered before auth, and our REQ was sent before the AUTH `OK`. Fixed (2026-11-30): the client now asks again after auth whenever a challenging relay answered unauthenticated. Rerun the Vault Key path to confirm that kbckp2 now shows both records.
 - Release the `brave-sync-ts` fix and pin the extension to its tag.
 - Whether WebSocket traffic alone keeps a long run alive (Chrome 116+ should allow this).
 - `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded before M1.

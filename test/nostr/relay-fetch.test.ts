@@ -112,13 +112,31 @@ describe('fetchEventsFromRelay', () => {
     expect((await promise).map((e) => e.id)).toEqual([good.id]);
   });
 
-  it('answers a challenge even when the relay does not insist (kbckp2 behavior)', async () => {
-    const { promise, relay } = run(
-      (r, [type, id]) => {
-        if (type === 'REQ') r.push('EOSE', id);
-      },
-      { onConnect: (r) => r.push('AUTH', 'challenge-1') },
-    );
+  /**
+   * kbckp2 behavior: challenges on connect, never refuses, but hides the
+   * owner's events from a REQ it answers before auth. The AUTH OK is sent on a
+   * later timer tick so the first REQ is always answered unauthenticated.
+   */
+  function silentlyProtectedRelay(event: Event | null, okDelayed = true): Script {
+    let authed = false;
+    return (r, [type, second]) => {
+      if (type === 'REQ') {
+        if (authed && event) r.push('EVENT', second, event);
+        r.push('EOSE', second);
+      }
+      if (type === 'AUTH') {
+        const ok = () => {
+          authed = true;
+          r.push('OK', (second as Event).id, true, '');
+        };
+        if (okDelayed) setTimeout(ok, 0);
+        else ok();
+      }
+    };
+  }
+
+  it('signs the challenge as a valid NIP-42 event', async () => {
+    const { promise, relay } = run(silentlyProtectedRelay(null), { onConnect: (r) => r.push('AUTH', 'challenge-1') });
     await promise;
     const auth = relay().sent.find(([type]) => type === 'AUTH');
     expect(auth).toBeDefined();
@@ -127,6 +145,32 @@ describe('fetchEventsFromRelay', () => {
     expect(authEvent.kind).toBe(22_242);
     expect(authEvent.pubkey).toBe(pubkey);
     expect(authEvent.tags).toEqual(expect.arrayContaining([['relay', URL], ['challenge', 'challenge-1']]));
+  });
+
+  it.each([
+    ['after the pre-auth EOSE', true],
+    ['before the pre-auth EOSE', false],
+  ])(
+    'asks again after auth when a challenging relay answered the first REQ unauthenticated (OK %s)',
+    async (_name, okDelayed) => {
+      const event = plainEvent(key);
+      const { promise, relay } = run(silentlyProtectedRelay(event, okDelayed), {
+        onConnect: (r) => r.push('AUTH', 'challenge-k2'),
+      });
+      expect((await promise).map((e) => e.id)).toEqual([event.id]);
+      const sent = relay().sent.map(([type]) => type);
+      expect(sent.filter((type) => type === 'REQ')).toHaveLength(2);
+      // The pre-auth subscription is closed before the second REQ.
+      expect(sent.indexOf('CLOSE')).toBeLessThan(sent.lastIndexOf('REQ'));
+    },
+  );
+
+  it('sends a single REQ when the relay never challenges', async () => {
+    const { promise, relay } = run((r, [type, id]) => {
+      if (type === 'REQ') r.push('EOSE', id);
+    });
+    await promise;
+    expect(relay().sent.filter(([type]) => type === 'REQ')).toHaveLength(1);
   });
 
   /**
