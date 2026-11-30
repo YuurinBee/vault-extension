@@ -10,16 +10,20 @@
   "scripts": {
     "test": "vitest run",
     "test:golden": "vitest run test/golden",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:spike": "node scripts/build-spike.mjs",
+    "test:live": "VAULT_LIVE_TESTS=1 vitest run test/live"
   },
   "dependencies": {
+    "@noble/hashes": "2.0.1",
+    "@scure/bip39": "2.0.1",
+    "brave-sync-ts": "github:ZenTenApp/brave-sync-ts#v1.0.4",
     "meltify-ts": "file:../meltify-ts",
     "nostr-tools": "2.23.9"
   },
   "devDependencies": {
-    "@noble/hashes": "2.0.1",
-    "@scure/bip39": "2.0.1",
     "@types/node": "22.19.1",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5"
   }

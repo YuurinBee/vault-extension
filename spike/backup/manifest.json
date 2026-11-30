@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "ZenTen Vault – backup spike (M0)",
+  "version": "0.0.1",
+  "description": "Throwaway M0 spike: reads Android-written Vault backups from the Nostr relays and Brave Sync servers inside an MV3 service worker. Read-only.",
+  "minimum_chrome_version": "120",
+  "background": { "service_worker": "service-worker.js", "type": "module" },
+  "action": { "default_title": "Open the backup spike" },
+  "permissions": ["storage"],
+  "host_permissions": ["https://litesync1.zentext.me/*", "https://litesync2.nostr.box/*"]
+}
