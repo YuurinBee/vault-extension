@@ -1,0 +1,118 @@
+/**
+ * Reading Vault backup records from Nostr events, byte-compatible with Android.
+ *
+ * Source of truth: `BackupService.kt` (record contract),
+ * `BackupSourceAdapters.kt` (`NostrBackupSource`) and
+ * `VaultKeyRecoveryService.kt` (`decodeVaultKeyEvent`) in `vault-kotlin`.
+ *
+ * Record contract:
+ *
+ * | Record        | kind  | author                 | tags                                |
+ * | ------------- | ----- | ---------------------- | ----------------------------------- |
+ * | Vault Key     | 37801 | Vault Key backup ident | exactly one `["d","vaultkey"]`      |
+ * | Associated key| 37802 | Vault Key's own ident  | one `["d","<createdAt>"]`, optional `["label","<name>"]` |
+ *
+ * Content is NIP-44 v2 encrypted to the author itself (sender == recipient).
+ * The plaintext is the passphrase-encrypted OpenSSH key as one line of Base64,
+ * so reading a record still needs the Vault passphrase to use the key.
+ *
+ * Both kinds are parameterized-replaceable (30000–39999), so a relay keeps
+ * only the newest event per author, kind and `d` tag.
+ */
+import { verifyEvent, type Event } from 'nostr-tools/pure';
+import { decrypt, getConversationKey } from '../crypto/nip44.js';
+import type { NostrIdentity } from '../backup/identities.js';
+
+export const VAULT_KEY_BACKUP_KIND = 37_801;
+export const ASSOCIATED_KEY_BACKUP_KIND = 37_802;
+export const VAULT_KEY_D_TAG = 'vaultkey';
+/** Plain tag on associated-key events carrying the user's key name. */
+export const KEY_LABEL_TAG = 'label';
+
+/** Largest value Kotlin's `String.toLongOrNull` accepts. */
+const MAX_LONG = 9_223_372_036_854_775_807n;
+
+/**
+ * Parses a backup ID (`BackupKeyId.parse`): `"vaultkey"` or an associated
+ * key's decimal `createdAt` that fits a signed 64-bit integer. IDs stay
+ * strings because `createdAt` microseconds exceed JavaScript's safe integers.
+ */
+export function parseBackupKeyId(value: string): string | null {
+  if (value === VAULT_KEY_D_TAG) return value;
+  // ASCII digits only. Kotlin's `isDigit` also accepts other Unicode digits,
+  // but Android never writes them, so refusing them costs nothing.
+  if (!/^[0-9]+$/.test(value) || BigInt(value) > MAX_LONG) return null;
+  return value;
+}
+
+/**
+ * Reads the backup ID from the event's single `d` tag, or `null` when the
+ * event breaks the contract. A Vault Key ID under the associated-key kind (or
+ * the reverse) is rejected, so the two record classes never cross.
+ */
+export function canonicalBackupId(event: Event, expectedKind: number): string | null {
+  if (event.kind !== expectedKind) return null;
+  const dTags = event.tags.filter((tag) => tag[0] === 'd');
+  if (dTags.length !== 1) return null;
+  const value = dTags[0]![1];
+  if (value === undefined) return null;
+  const id = parseBackupKeyId(value);
+  if (id === null) return null;
+  const isVaultKey = id === VAULT_KEY_D_TAG;
+  return isVaultKey === (expectedKind === VAULT_KEY_BACKUP_KIND) ? id : null;
+}
+
+/** Decrypts content NIP-44 encrypted by an identity to itself. */
+function decryptSelf(content: string, identity: NostrIdentity): string {
+  return decrypt(content, getConversationKey(identity.privateKey, identity.pubkey));
+}
+
+/** Checks signature, kind and author before any decryption. */
+function isOwnedRecord(event: Event, kind: number, identity: NostrIdentity): boolean {
+  return event.kind === kind && event.pubkey === identity.pubkey && verifyEvent(event);
+}
+
+/**
+ * Returns the encrypted Vault Key text from a Vault Key record, or `null` when
+ * the event does not satisfy the contract or fails to decrypt.
+ */
+export function decodeVaultKeyEvent(event: Event, identity: NostrIdentity): string | null {
+  try {
+    if (!isOwnedRecord(event, VAULT_KEY_BACKUP_KIND, identity)) return null;
+    if (canonicalBackupId(event, VAULT_KEY_BACKUP_KIND) !== VAULT_KEY_D_TAG) return null;
+    const keyText = decryptSelf(event.content, identity);
+    return keyText.trim().length > 0 ? keyText : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface AssociatedKeyRecord {
+  /** The key's creation ID from the `d` tag (decimal microseconds, kept as text). */
+  createdAt: string;
+  /** Passphrase-encrypted OpenSSH key, as single-line Base64. */
+  encryptedKey: string;
+  /** Key name, or `null` when the record has none (older records). */
+  label: string | null;
+  /** Nostr `created_at` in seconds; newer copies win. */
+  eventCreatedAt: number;
+}
+
+/**
+ * Reads an associated-key record, or `null` when the event does not satisfy
+ * the contract or fails to decrypt. The first `label` tag wins, and a blank
+ * label counts as none, matching `NostrBackupSource.keyLabel`.
+ */
+export function decodeAssociatedKeyEvent(event: Event, identity: NostrIdentity): AssociatedKeyRecord | null {
+  try {
+    if (!isOwnedRecord(event, ASSOCIATED_KEY_BACKUP_KIND, identity)) return null;
+    const createdAt = canonicalBackupId(event, ASSOCIATED_KEY_BACKUP_KIND);
+    if (createdAt === null) return null;
+    const encryptedKey = decryptSelf(event.content, identity);
+    if (encryptedKey.trim().length === 0) return null;
+    const label = event.tags.find((tag) => tag[0] === KEY_LABEL_TAG)?.[1]?.trim() || null;
+    return { createdAt, encryptedKey, label, eventCreatedAt: event.created_at };
+  } catch {
+    return null;
+  }
+}

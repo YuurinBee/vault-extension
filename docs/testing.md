@@ -6,6 +6,7 @@
 npm install
 npm test              # everything
 npm run test:golden   # only the Android golden-vector gate
+npm run test:live     # opt-in, read-only checks against the production relays (needs network)
 npm run typecheck
 ```
 
@@ -36,7 +37,18 @@ npm run typecheck
 ### Not covered yet
 
 - `get_message_keys` is not asserted directly: nostr-tools does not export that step. The fixed-nonce `encrypt_decrypt` payloads depend on it, so a wrong derivation still fails them.
-- The `vkbckp` backup seed and Brave Sync records have no Android vectors yet. They are M0 library work; see the [plan](plan.md#5-code-reuse).
+- The `vkbckp` backup seed, the Nostr record contract and Brave Sync records have no Android vectors yet. The `vkbckp` formula is pinned independently in `test/backup/identities.test.ts`, and the Nostr records are tested against events built the way Android's `BackupService` builds them. Real Android output is checked only by the [Nostr spike](nostr-spike.md) run against an Android-created Vault.
+
+## Nostr backup reading
+
+| Test file | What it proves |
+| --- | --- |
+| `test/nostr/backup-records.test.ts` | Record contract from `BackupService.kt`: kinds 37801/37802, exactly one `d` tag, `vaultkey` only under 37801, numeric IDs up to 2^63−1 only under 37802, first non-blank `label` wins; rejects other authors, altered content and content encrypted to another key |
+| `test/nostr/relay-fetch.test.ts` | Relay protocol against a scripted fake relay: EOSE, filtering of bad or foreign events, NIP-42 with the AUTH `OK` arriving before or after `CLOSED auth-required:`, a late challenge, rejected or repeated auth, other `CLOSED` reasons, socket errors, and a timeout reported as an error rather than as "no backup" |
+| `test/backup/nostr-backup-reader.test.ts` | Both read paths over a fake transport, with the golden encrypted key: each kind is queried under its own identity; Vault Key copies are compared with the local key; associated keys must open with the Vault passphrase; Recover rejects a newer copy that decrypts but belongs to other words and falls back to an older valid one; bad Secret Combinations fail before any network call; results contain no key material |
+| `test/backup/identities.test.ts` | `vkbckp` = `mnemonic(SHA256(SHA256("vkbckp") ‖ seed))`; key identity equals the golden NIP-06 key |
+| `test/crypto/ssh-key-text.test.ts` | `parseVaultKey` accepts PEM, bare Base64, export text with metadata, and JSON, like `SshKeyCodec.decodePem` |
+| `test/live/relays.test.ts` | Opt-in (`npm run test:live`). A random identity reads from kbckp1 and kbckp2 with NIP-42 and gets EOSE; kbckp1 without auth gives `RelayAuthError`. Read-only |
 
 ## Key parsing policy
 

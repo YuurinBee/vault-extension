@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nostr spike</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { max-width: 60rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.4; }
+      fieldset { border: 1px solid #8884; border-radius: 6px; margin-bottom: 1rem; }
+      label { display: block; margin: 0.5rem 0 0.2rem; font-weight: 600; }
+      textarea, input[type='password'], input[type='number'] { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+      textarea { height: 7rem; }
+      pre { background: #8881; padding: 0.75rem; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; font-size: 0.8rem; }
+      .note { color: #888; font-size: 0.85rem; }
+      .worker-change { color: #d33; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <h1>Nostr spike (M0, read-only)</h1>
+    <p class="note">
+      Reads Android-written Vault backups from kbckp1 and kbckp2 inside the service worker. Nothing is written to any relay,
+      and only public data (fingerprints, public keys, labels, counts) is stored or shown.
+    </p>
+    <form id="form">
+      <fieldset>
+        <legend>What you have</legend>
+        <label><input type="radio" name="mode" value="vault-key" checked /> Vault Key + passphrase (Paste / QR path)</label>
+        <label><input type="radio" name="mode" value="secret-combinations" /> 24 Secret Combinations + passphrase (Recover path)</label>
+        <label for="secret">Vault Key text, or the 24 Secret Combinations (numbers or words)</label>
+        <textarea id="secret" autocomplete="off" spellcheck="false"></textarea>
+        <label for="passphrase">Vault Key passphrase</label>
+        <input id="passphrase" type="password" autocomplete="off" />
+      </fieldset>
+      <fieldset>
+        <legend>Service-worker lifetime probe</legend>
+        <label for="gap">Idle gap before the second relay, in seconds (0 = none; try 45 to cross Chrome's 30 s idle limit)</label>
+        <input id="gap" type="number" min="0" max="600" value="0" />
+      </fieldset>
+      <button type="submit">Run</button>
+      <button type="button" id="clear">Clear log</button>
+    </form>
+    <h2>Log</h2>
+    <pre id="log"></pre>
+    <h2>Result</h2>
+    <pre id="result">(none yet)</pre>
+    <script type="module" src="spike.js"></script>
+  </body>
+</html>

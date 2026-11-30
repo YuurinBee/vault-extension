@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ZenTen Vault – Nostr spike (M0)",
+  "version": "0.0.1",
+  "description": "Throwaway M0 spike: reads Android-written Vault backups from the Nostr relays inside an MV3 service worker. Read-only.",
+  "minimum_chrome_version": "120",
+  "background": { "service_worker": "service-worker.js", "type": "module" },
+  "action": { "default_title": "Open the Nostr spike" },
+  "permissions": ["storage"]
+}

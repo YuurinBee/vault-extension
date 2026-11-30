@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0.
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M0 (Nostr spike built; waiting on a run against an Android-written backup).
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -81,7 +81,7 @@ flowchart TD
     SW --> Local[chrome.storage.local: encrypted containers, status, settings]
     SW --> Offscreen[Offscreen document: clipboard write and clear]
     SW --> Gate[Clock and network check]
-    Gate --> Nostr[Nostr relays: wss appdata1 / appdata2]
+    Gate --> Nostr[Nostr relays: wss kbckp1 / kbckp2]
     Gate --> Brave[Brave Sync: litesync1 / litesync2]
 ```
 
@@ -118,7 +118,7 @@ flowchart TD
 | `Seedify.toMnemonic` | `meltify-ts` `mnemonic24FromSeed` | None expected; verify with golden vectors |
 | NIP-06 Nostr identity | `meltify-ts` `nostrKeysFromMnemonic` | None expected |
 | `vkbckp` backup seed | `meltify-ts` `deriveSubaccountSeed(seed, 'vkbckp')` | None; same `SHA256(SHA256(label) \|\| seed)` |
-| NIP-44, NIP-42, event signing | `nostr-tools` | Kind 37801/37802 codecs, `label` and `d` tags, relay client. NIP-44 goes through `src/crypto/nip44.ts`, which blocks nostr-tools' non-standard >65,535-byte format ([testing](testing.md#nip-44-message-size)) |
+| NIP-44, NIP-42, event signing | `nostr-tools` | Reading is done (M0 spike): kind 37801/37802 decoding in `src/nostr/backup-records.ts`, a one-shot relay reader with NIP-42 in `src/nostr/relay-fetch.ts` (raw WebSocket, not nostr-tools' `Relay`; see [Nostr spike](nostr-spike.md#design-notes)). Writing records and publishing are still to do. NIP-44 goes through `src/crypto/nip44.ts`, which blocks nostr-tools' non-standard >65,535-byte format ([testing](testing.md#nip-44-message-size)) |
 | Brave Sync client, Nigori, password records | `brave-sync-ts` | Upstream: custom litesync endpoints, date-derived 25th word with modulo-2048 wrap and noon-UTC rounding, Vault URL/username/note record contract |
 | `VaultKeyPassphrasePolicy`, `PassphraseStrengthChecker` | `zxcvbn-ts` | Same length floor and score; about 400 KB of dictionaries |
 | `KeyConsolidationEngine` | New TypeScript module | Port the serial index → restore → backup → verify loop, one mutex, quorum rule |
@@ -172,6 +172,9 @@ No dates yet. Each milestone ends with its gate.
     - [ ] Add litesync endpoints, the 25th word and the Vault record contract to `brave-sync-ts`.
     - [x] Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/` (2026-11-27): all 109 checks pass; see [testing](testing.md).
     - [ ] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
+        - [x] Nostr half built (2026-11-27): `spike/nostr/` loads as an unpacked extension and reads both record kinds from kbckp1 and kbckp2 in the service worker, with NIP-42 auth, for both the Vault Key and the Secret Combinations paths. Checked in headless Chromium with the golden test key (no records). See [Nostr spike](nostr-spike.md).
+        - [ ] Run the Nostr spike against a real Vault created on Android, by both paths. This is the first check that `vkbckp` and the record decoding match Android, because Android has no golden vector for them.
+        - [ ] Brave half: blocked on the `brave-sync-ts` work above.
     - Gate: vectors pass; the spike reads Android-written records.
 2. **M1 – Extension shell**
     - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
@@ -199,7 +202,7 @@ No dates yet. Each milestone ends with its gate.
 
 No product questions are open. These technical risks are checked during the build:
 
-- **Service-worker lifetime:** MV3 stops an idle worker after about 30 s. A long consolidation run relies on active WebSocket and `fetch` traffic to keep it alive. Verify in the M0 spike; fall back to running the engine in an offscreen document.
+- **Service-worker lifetime:** MV3 stops an idle worker after about 30 s. Partly checked by the M0 spike (2026-11-27, Chromium 1208 headless): a run with 45 s of silence was stopped mid-run, while the same 45 s gap with an extension API call (a `chrome.storage.session` write) every 10 s completed. So the engine must never sit silent for 30 s, and progress or status writes to storage keep it alive. Still to check: a long run with only WebSocket traffic, and a restart mid-run (the engine must resume from persisted state). Offscreen document remains the fallback.
 - **Brave Sync 25th word:** derive the Sync code once per run, as Android does, so a run spanning noon UTC never addresses two chains.
 - **QR scan reliability:** the payload is small enough for a laptop webcam, but test low-resolution cameras in M2; Paste VaultKey is the fallback.
 - **Sideloaded pilot:** Chrome shows a developer-mode warning and fixes need manual reinstalls until the unlisted listing after M5.
