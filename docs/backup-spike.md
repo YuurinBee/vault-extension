@@ -122,7 +122,7 @@ The first check against records Android wrote. One Vault Key and one associated 
 | Server | Vault Key copy | Associated key | Notes |
 | --- | --- | --- | --- |
 | kbckp1 | `matches: true` | opens, label "Nov 10 18:41", 128 rounds | Both records republished by Android today |
-| kbckp2 | none | none | `ok: true`, zero events for both kinds. An unauthenticated query also returns nothing. Open question below |
+| kbckp2 | `matches: true` | opens, label "Nov 10 18:41", 128 rounds | First run: zero events. kbckp2 hides events from a REQ answered before NIP-42 auth completes. After the client was changed to ask again once authenticated, the rerun found both records |
 | litesync1 | `matches: true` | opens, label "Nov 10 18:41" | Chain written 2026-11-23 |
 | litesync2 | `matches: true` | opens, **no label** | Chain written 2026-11-10. The note is not in the `label:<name>` form, so Android would also restore no name; presence is ID-only, so Android never rewrites it |
 
@@ -138,7 +138,6 @@ No record was invalid, not a Vault record, or undecryptable. This confirms again
 ### Still open
 
 - **Main gate, remaining part:** run the Recover path (Secret Combinations) against the same Vault.
-- **kbckp2 was empty for this Vault although Android reports it backed up.** Most likely kbckp2 hides events from a REQ answered before auth, and our REQ was sent before the AUTH `OK`. Fixed (2026-11-30): the client now asks again after auth whenever a challenging relay answered unauthenticated. Rerun the Vault Key path to confirm that kbckp2 now shows both records.
 - Release the `brave-sync-ts` fix and pin the extension to its tag.
 - Whether WebSocket traffic alone keeps a long run alive (Chrome 116+ should allow this).
 - `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded before M1.

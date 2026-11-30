@@ -175,9 +175,8 @@ No dates yet. Each milestone ends with its gate.
     - [ ] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
         - [x] Nostr half built (2026-11-27): the spike reads both record kinds from kbckp1 and kbckp2 in the service worker, with NIP-42 auth, for both the Vault Key and the Secret Combinations paths.
         - [x] Brave half built (2026-11-30): the same spike lists litesync1 and litesync2 with the run's Sync code, by both paths. Both halves were checked in headless Chromium with the golden test key and test words, which have no records. See [backup spike](backup-spike.md).
-        - [x] Vault Key path against a real Android Vault (2026-11-30): Vault Key and associated key read and verified on kbckp1, litesync1 and litesync2 ([results](backup-spike.md#run-against-a-real-android-vault-2026-11-30-vault-key-path)).
+        - [x] Vault Key path against a real Android Vault (2026-11-30): Vault Key and associated key read and verified on all four servers ([results](backup-spike.md#run-against-a-real-android-vault-2026-11-30-vault-key-path)). kbckp2 needed the relay client to resend its REQ after NIP-42 auth.
         - [ ] Recover path against the same Vault.
-        - [ ] Confirm kbckp2 now shows that Vault's records. Android reports them backed up; the relay client now resends its REQ after auth, since kbckp2 seems to hide events from a REQ answered before auth.
     - Gate: vectors pass; the spike reads Android-written records.
 2. **M1 – Extension shell**
     - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
