@@ -111,11 +111,30 @@ Checked with the golden test key and the all-`abandon…art` test words, which h
 | Worker lifetime: 45 s gap with a storage write every 10 s | Run completed. Extension API calls reset the idle timer. |
 | Worker lifetime: 45 s gap with nothing happening | Worker stopped partway; no result was ever written. |
 
+### Run against a real Android Vault (2026-11-30, Vault Key path)
+
+The first check against records Android wrote. One Vault Key and one associated key, read from all four servers:
+
+| Server | Vault Key copy | Associated key | Notes |
+| --- | --- | --- | --- |
+| kbckp1 | `matches: true` | opens, label "Nov 10 18:41", 128 rounds | Both records republished by Android today |
+| kbckp2 | none | none | `ok: true`, zero events for both kinds. An unauthenticated query also returns nothing. Open question below |
+| litesync1 | `matches: true` | opens, label "Nov 10 18:41" | Chain written 2026-11-23 |
+| litesync2 | `matches: true` | opens, **no label** | Chain written 2026-11-10. The note is not in the `label:<name>` form, so Android would also restore no name; presence is ID-only, so Android never rewrites it |
+
+No record was invalid, not a Vault record, or undecryptable. This confirms against real Android output:
+
+- the `vkbckp` Nostr identity;
+- NIP-44 self-decryption;
+- the Brave Sync code, auth and Nigori keys;
+- both record contracts.
+
 **Consequence for M4:** the consolidation engine must not sit silent for 30 s, for example in a retry back-off. It should persist progress so a restarted worker can resume.
 
 ### Still open
 
-- **Main gate:** run both paths against a Vault created on Android that has backups on all four servers. Until then, `vkbckp` and the record decoding are checked only against Android's code and our own encoders, not against Android output.
+- **Main gate, remaining part:** run the Recover path (Secret Combinations) against the same Vault.
+- **kbckp2 is empty for this Vault.** Either Android's writes to kbckp2 failed, or kbckp2 shows events only to an authenticated owner and our REQ, sent before the AUTH `OK`, was answered first. Check Android's backup status for kbckp2. If Android reports success there, make the relay client wait for the AUTH `OK` before sending the REQ when a challenge arrives first.
 - Release the `brave-sync-ts` fix and pin the extension to its tag.
 - Whether WebSocket traffic alone keeps a long run alive (Chrome 116+ should allow this).
 - `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded before M1.

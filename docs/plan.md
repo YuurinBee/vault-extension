@@ -175,7 +175,9 @@ No dates yet. Each milestone ends with its gate.
     - [ ] Spike: from an MV3 service worker, read a Vault Key backup written by Android from one relay and one litesync server.
         - [x] Nostr half built (2026-11-27): the spike reads both record kinds from kbckp1 and kbckp2 in the service worker, with NIP-42 auth, for both the Vault Key and the Secret Combinations paths.
         - [x] Brave half built (2026-11-30): the same spike lists litesync1 and litesync2 with the run's Sync code, by both paths. Both halves were checked in headless Chromium with the golden test key and test words, which have no records. See [backup spike](backup-spike.md).
-        - [ ] Run the spike against a real Vault created on Android, by both paths. This is the first check that `vkbckp`, the Nostr records and the Brave records match Android output, because Android has no golden vectors for them.
+        - [x] Vault Key path against a real Android Vault (2026-11-30): Vault Key and associated key read and verified on kbckp1, litesync1 and litesync2 ([results](backup-spike.md#run-against-a-real-android-vault-2026-11-30-vault-key-path)).
+        - [ ] Recover path against the same Vault.
+        - [ ] Explain why kbckp2 holds no records for that Vault (Android write failure, or auth-gated reads).
     - Gate: vectors pass; the spike reads Android-written records.
 2. **M1 – Extension shell**
     - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
