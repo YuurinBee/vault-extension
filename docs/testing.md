@@ -7,6 +7,7 @@ npm install
 npm test              # everything
 npm run test:golden   # only the Android golden-vector gate
 npm run test:live     # opt-in, read-only checks against the production relays and litesync servers (needs network)
+npm run test:e2e      # builds the extension and drives it in Chromium (see "Extension in a browser")
 npm run typecheck
 ```
 
@@ -25,6 +26,7 @@ npm run typecheck
   `meltify-ts` is a `file:../meltify-ts` dependency for now, and the rounds check needs its `feat/kdf-rounds-bounds` branch checked out (until that is released), so its `dist/` must be built before `npm install` here. Its release tags can't be installed yet because they contain no built `dist/`. This changes to a git-tagged dependency once `meltify-ts` gains a `prepare` build script (see [plan](plan.md#7-milestones), M0).
   `brave-sync-ts` is installed from its `v1.0.4` git tag (over SSH, so GitHub access to `ZenTenApp/brave-sync-ts` is needed); no sibling checkout is required. That release's generated protobuf files import siblings without a `.js` extension, which Node's ESM resolver rejects, so `vitest.config.ts` lists the package under `server.deps.inline` to let Vite resolve them. The extension bundle is unaffected because esbuild resolves them. Drop the workaround once a release includes upstream branch `fix/esm-proto-imports`.
 - Set `VAULT_KOTLIN_DIR` if `vault-kotlin` is somewhere else.
+- For `npm run test:e2e` only: Playwright's Chromium build, downloaded once with `npx playwright-core install chromium` (about 125 MB, into `~/.cache/ms-playwright`). Google Chrome cannot be used: its stable builds ignore `--load-extension`.
 
 ## Golden-vector gate
 
@@ -61,6 +63,24 @@ npm run typecheck
 | `test/brave/backup-records.test.ts` | `BraveSyncBackupService.keyId` and `notesText`: URL and username must match; Vault Key record has no note; at most one note on associated keys; only `label:<name>` with no surrounding space is a label |
 | `test/backup/brave-backup-reader.test.ts` | Both Brave read paths over a fake lister with the golden encrypted key: one Sync code for every endpoint; Vault Key and labelled associated keys read; non-Vault records and undecryptable records counted; a server with no chain is reachable but empty; Recover order is per endpoint, newest first, and never across endpoints |
 | `test/live/brave.test.ts` | Opt-in (`npm run test:live`). A random Sync code on litesync1 and litesync2 reads as `chainInitialized: false`; a wrong endpoint path is a failure, not an empty chain. Only GET_UPDATES is sent |
+
+## Extension shell
+
+| Test file | What it proves |
+| --- | --- |
+| `test/session/session.test.ts` | Session rules over in-memory storage and a fake clock: locked at start; unlock stores the passphrase in session storage only and arms the alarm; wrong, empty and out-of-band work factors refused; a key whose fingerprint differs from the record refused; invalid records read as no vault; unexpected errors propagate; lock wipes the whole session area and the alarm; idle lock exactly at 5 minutes, enforced by `getState` before any alarm; activity moves the deadline but cannot revive an expired session; an early alarm re-arms for the moved deadline; a new manager over the same storage (a worker restart) is still unlocked without the passphrase; browser startup locks; a lock queued behind an unlock sees it finish. Also opens the golden Android key with real bcrypt |
+| `test/storage/vault-key-record.test.ts` | Stored Vault Key record validation: round trip, unknown fields dropped, wrong version, empty container and non-`SHA256:` fingerprint rejected on read and on write |
+| `test/messages.test.ts` | Worker request validation: known requests accepted, extra fields dropped, malformed ones rejected |
+
+### Extension in a browser
+
+`npm run test:e2e` builds `dist/extension` and loads it into Playwright's Chromium in new headless mode, with a fresh temporary profile. The golden Android key is written into `chrome.storage.local` the way the M2 setup flows will store it.
+
+| Test file | What it proves |
+| --- | --- |
+| `test/e2e/session.test.ts` | The M1 gate. Starts locked with the stored key's fingerprint; a wrong passphrase in the UI is refused and the field cleared; unlocking through the UI puts the passphrase in session storage and nowhere in local storage, and arms the idle alarm; the session survives Chrome stopping the service worker (checked with CDP `ServiceWorker.stopAllWorkers` and a marker that the new instance lacks); locking from the popup updates the open app tab; a session idle for over 5 minutes is locked by the next request after a worker restart; after a browser restart it is locked with the key still stored, and unlocks again |
+
+The 5-minute wait is simulated by moving `lastActivityAt` back in session storage. The alarm's own firing is covered by the unit tests, not in the browser.
 
 ## Key parsing policy
 

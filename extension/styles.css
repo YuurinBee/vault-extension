@@ -1,0 +1,43 @@
+/* Shared by app.html and popup.html. Colors follow the system light/dark setting. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1b1d21;
+  --muted: #5d6470;
+  --card: #f4f5f7;
+  --border: #d9dce1;
+  --accent: #2456c9;
+  --accent-fg: #ffffff;
+  --error: #b3261e;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a;
+    --fg: #e8eaed;
+    --muted: #a0a6b0;
+    --card: #1f2226;
+    --border: #353a40;
+    --accent: #7aa2ff;
+    --accent-fg: #0d1222;
+    --error: #f2b8b5;
+  }
+}
+body { margin: 0; background: var(--bg); color: var(--fg); }
+body.app { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem; }
+body.popup { width: 16rem; padding: 0.75rem; }
+h1 { font-size: 1.25rem; margin: 0 0 1rem; }
+h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; display: grid; gap: 0.5rem; }
+.muted { color: var(--muted); margin: 0; }
+.error { color: var(--error); margin: 0; }
+code { font-size: 0.85em; overflow-wrap: anywhere; }
+label { font-weight: 600; }
+input { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
+button { font: inherit; padding: 0.5rem 1rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--accent-fg); cursor: pointer; justify-self: start; }
+button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+button:disabled { opacity: 0.6; cursor: default; }
+.status { font-weight: 600; margin: 0 0 0.5rem; }
+.actions { display: flex; gap: 0.5rem; }

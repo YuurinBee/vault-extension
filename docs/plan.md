@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M1 (extension shell). M0 closed on 2026-11-30.
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M1 (extension shell), gate met in automated browser tests on 2026-11-30; a manual check in Chrome or Brave is still to do. M0 closed on 2026-11-30.
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -99,13 +99,13 @@ flowchart TD
 
 - Browser start: locked. Unlock = decrypt the stored Vault Key container with the entered passphrase (verification by decryption, as on Android).
 - After unlock: enqueue one Vault Key run and one associated-key run, matching Android's post-unlock consolidation.
-- Idle lock after 5 minutes without extension use: the app tab and popup send an activity ping to the service worker on user input (throttled), and the worker stores the last-activity time in `chrome.storage.session` and checks it with a `chrome.alarms` alarm. Background backup runs do not count as activity. The time is persisted rather than kept in a variable because the service worker can be stopped and restarted at any moment.
+- Idle lock after 5 minutes without extension use: the app tab and popup send an activity ping to the service worker on user input (throttled), and the worker stores the last-activity time in `chrome.storage.session` and checks it with a `chrome.alarms` alarm. The deadline is also checked at the start of every request, so a late alarm (Chrome may hold a packed extension's alarm for up to 30 s) cannot extend a session. Background backup runs do not count as activity. The time is persisted rather than kept in a variable because the service worker can be stopped and restarted at any moment.
 - On lock: clear `chrome.storage.session` and any in-memory copies. A run already in progress finishes with its own copy and zeroes it, as on Android.
 - Locked: no remote work starts; queued work stays pending until the next unlock.
 
 ### Manifest permissions
 
-`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission.
+`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission. Each permission is added with the feature that needs it: the M1 manifest (`extension/manifest.json`) has only `storage` and `alarms`.
 
 ## 5. Code reuse
 
@@ -180,13 +180,15 @@ No dates yet. Each milestone ends with its gate.
         - [x] Recover path against the same Vault (2026-11-30): every server's copy passed the ownership check, and the backup identity derived from the words equals the one derived from the key.
     - Gate: vectors pass; the spike reads Android-written records. **Met 2026-11-30; M0 closed.**
 2. **M1 – Extension shell**
-    - Create the `vault-extension` repository; MV3 + Preact scaffold, build, sideload packaging.
-    - Storage layer, session, idle lock, unlock screen.
-    - Gate: locks and unlocks correctly across browser restarts and service-worker restarts.
+    - [x] MV3 + Preact scaffold, build and sideload packaging (2026-11-30): `npm run build` and `npm run package`; see [architecture](architecture.md).
+    - [x] Storage layer, session, idle lock, unlock screen and popup (2026-11-30).
+    - [ ] Manual check of the gate in Chrome or Brave (needs the devtools snippet in [architecture](architecture.md#trying-it-before-m2), since setup arrives in M2).
+    - Gate: locks and unlocks correctly across browser restarts and service-worker restarts. **Met in automated tests on 2026-11-30** (`test/e2e/session.test.ts`, Playwright Chromium 1255, headless).
 3. **M2 – Onboarding**
     - Paste VaultKey, Recover VaultKey, Login with QR Code.
     - Passphrase policy and strength meter.
     - Vault Key backup with quorum and clock check.
+    - Make `brave-sync-ts`'s Node-only DNS fallback tree-shakable or browser-guarded before it is bundled into the worker ([backup spike](backup-spike.md#still-open)).
     - Gate: a Vault set up on Android opens in the extension by all three paths.
 4. **M3 – Keys**
     - Key list, details, public key and fingerprint.
@@ -225,4 +227,4 @@ No product questions are open. These technical risks are checked during the buil
 ### Follow-up after approval
 
 - [x] Add the extension to `vault-kotlin/docs/stakeholder/scope-and-roadmap.md` as Planned (2026-11-27).
-- [ ] Start this repository's own technical docs under `docs/` as code lands.
+- [x] Start this repository's own technical docs under `docs/` as code lands (2026-11-30: [architecture](architecture.md)).

@@ -1,29 +1,35 @@
 {
   "name": "vault-extension",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "ZenTen Vault companion browser extension (Chromium, Manifest V3).",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.15"
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/build.mjs --zip",
     "test": "vitest run",
     "test:golden": "vitest run test/golden",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:spike": "node scripts/build-spike.mjs",
-    "test:live": "VAULT_LIVE_TESTS=1 vitest run test/live"
+    "test:live": "VAULT_LIVE_TESTS=1 vitest run test/live",
+    "test:e2e": "npm run build && vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
     "@noble/hashes": "2.0.1",
     "@scure/bip39": "2.0.1",
     "brave-sync-ts": "github:ZenTenApp/brave-sync-ts#v1.0.4",
     "meltify-ts": "file:../meltify-ts",
-    "nostr-tools": "2.23.9"
+    "nostr-tools": "2.23.9",
+    "preact": "11.2.0"
   },
   "devDependencies": {
+    "@types/chrome": "0.3.7",
     "@types/node": "22.19.1",
     "esbuild": "0.28.2",
+    "playwright-core": "1.65.1",
     "typescript": "5.9.3",
     "vitest": "5.0.5"
   }
