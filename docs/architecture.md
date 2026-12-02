@@ -11,7 +11,7 @@ npm run package   # same, plus dist/vault-extension-<version>.zip for pilot user
 
 To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensions`), turn on developer mode, choose **Load unpacked** and pick `dist/extension/` (or the unzipped package). Chrome shows a developer-mode warning; that is expected until the unlisted store listing (plan, M5).
 
-`scripts/build.mjs` bundles every entry point with esbuild, because MV3 forbids loading remote code. Output is left unminified so the shipped code can be reviewed, and third-party license comments go to `*.LEGAL.txt`. The manifest's `version` is taken from `package.json`. The zip is written by a small built-in writer with fixed timestamps, so the same build produces the same archive.
+`scripts/build.mjs` bundles every entry point with esbuild, because MV3 forbids loading remote code. Output is left unminified so the shipped code can be reviewed, and third-party license comments go to `*.LEGAL.txt`. The build fails if `service-worker.js` contains a dynamic `import()`: MV3 workers reject it at runtime, and a dependency's Node.js-only code can survive bundling as one (`brave-sync-ts` 1.0.4's DNS fallback did). The manifest's `version` is taken from `package.json`. The zip is written by a small built-in writer with fixed timestamps, so the same build produces the same archive.
 
 ## Source layout
 

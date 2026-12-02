@@ -38,6 +38,17 @@ await build({
   logLevel: 'info',
 });
 
+// MV3 service workers reject dynamic import() at runtime, and a dependency's
+// Node.js-only fallback (e.g. `import("dns/promises")`) can survive bundling
+// as one. Fail the build rather than ship code that cannot run in the worker.
+// The pattern needs `import` followed by `(` with no letter before it, so
+// words such as "reimport(" in comments do not count.
+const workerCode = await readFile(join(out, 'service-worker.js'), 'utf8');
+const dynamicImports = workerCode.match(/(?<![\w$.])import\s*\(\s*["'`][^"'`]*["'`]\s*\)/g);
+if (dynamicImports) {
+  throw new Error(`service-worker.js contains dynamic import(), which MV3 workers reject: ${dynamicImports.join(', ')}`);
+}
+
 for (const name of await readdir(staticDir)) {
   if (name === 'manifest.json') continue;
   await copyFile(join(staticDir, name), join(out, name));

@@ -191,7 +191,7 @@ No dates yet. Each milestone ends with its gate.
     - [ ] Login with QR Code.
     - [x] Passphrase policy and strength preview (2026-12-02).
     - [ ] Vault Key backup with quorum and clock check, including for a Vault Key pasted before the writer existed.
-    - Make `brave-sync-ts`'s Node-only DNS fallback tree-shakable or browser-guarded before it is bundled into the worker ([backup spike](backup-spike.md#still-open)).
+    - [ ] Make `brave-sync-ts`'s Node-only DNS fallback browser-safe before it is bundled into the worker ([backup spike](backup-spike.md#still-open)). Fixed upstream on branch `fix/browser-dns-fallback` (2026-12-02): the Node.js tier moved to its own module, which the package's `browser` field swaps for a stub, so an esbuild browser bundle has no `dns` or `https` imports left (checked against the Brave reader). Still to do: merge, release, and pin the extension to the new tag. Meanwhile `npm run build` fails if `service-worker.js` contains any dynamic `import()`, which MV3 workers reject.
     - Gate: a Vault set up on Android opens in the extension by all three paths.
 4. **M3 – Keys**
     - Key list, details, public key and fingerprint.

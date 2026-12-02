@@ -147,4 +147,4 @@ Run with the 24 Secret Combinations and the passphrase against the same Vault:
 ### Still open
 
 - Whether WebSocket traffic alone keeps a long run alive (Chrome 116+ should allow this).
-- `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded. Needed before M2 bundles `brave-sync-ts` into the worker (see [plan](plan.md#7-milestones)).
+- `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded. Needed before M2 bundles `brave-sync-ts` into the worker (see [plan](plan.md#7-milestones)). Fixed upstream on branch `fix/browser-dns-fallback` (2026-12-02) with a `browser`-field stub; not yet released.
