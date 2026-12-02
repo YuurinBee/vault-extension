@@ -72,12 +72,21 @@ npm run typecheck
 | `test/storage/vault-key-record.test.ts` | Stored Vault Key record validation: round trip, unknown fields dropped, wrong version, empty container and non-`SHA256:` fingerprint rejected on read and on write |
 | `test/messages.test.ts` | Worker request validation: known requests accepted, extra fields dropped, malformed ones rejected |
 
-### Extension in a browser
-
-`npm run test:e2e` builds `dist/extension` and loads it into Playwright's Chromium in new headless mode, with a fresh temporary profile. The golden Android key is written into `chrome.storage.local` the way the M2 setup flows will store it.
+## Onboarding
 
 | Test file | What it proves |
 | --- | --- |
+| `test/onboarding/passphrase-policy.test.ts` | Android's own policy cases (`ZxcvbnPassphraseStrengthCheckerTest.kt`, `VaultKeyPassphrasePolicyTest.kt`): predictable mutations such as `Password1!` score below 3; multi-word passphrases score 3 or more; `vaultkey1234!` is refused through the product terms; input over 256 characters scores 0; the result holds no passphrase text; length and score floors at their exact edges; an unmeasured passphrase is not strong; the golden fixture passphrase is accepted |
+| `test/onboarding/imported-key.test.ts` | Pre-passphrase key check, mirroring `ImportedKeyValidator`: PEM, bare Base64, VaultKey export text and JSON all normalize to the same one-line Base64; blank text, associated-key exports, unencrypted keys, non-keys, bad Base64, truncated containers, trailing bytes and oversize text refused; declared rounds 127, 8193 and 2^32−1 refused, 128 and 8192 accepted |
+| `test/session/session.test.ts` (`importVaultKey`) | Paste VaultKey in the worker: stores one-line Base64 and starts an unlocked session; weak, wrong, blank-key and unencrypted-key attempts store nothing; the policy runs before decryption; a usable Vault Key is never replaced; an unparseable record is; with real bcrypt, the golden key imports and unlocks again |
+
+### Extension in a browser
+
+`npm run test:e2e` builds `dist/extension` and loads it into Playwright's Chromium in new headless mode, with a fresh temporary profile per file. The M1 session test writes the golden Android key into `chrome.storage.local` directly; the Paste VaultKey test sets it up through the UI.
+
+| Test file | What it proves |
+| --- | --- |
+| `test/e2e/paste-setup.test.ts` | Paste VaultKey through the UI on a fresh profile: setup shows; an unencrypted key is refused before the passphrase step; a weak passphrase is refused and kept for the preview; a strong wrong one is refused and cleared, with nothing stored; the right one opens the Vault, storing only the one-line Base64 container and fingerprint; the stored key then locks and unlocks |
 | `test/e2e/session.test.ts` | The M1 gate. Starts locked with the stored key's fingerprint; a wrong passphrase in the UI is refused and the field cleared; unlocking through the UI puts the passphrase in session storage and nowhere in local storage, and arms the idle alarm; the session survives Chrome stopping the service worker (checked with CDP `ServiceWorker.stopAllWorkers` and a marker that the new instance lacks); locking from the popup updates the open app tab; a session idle for over 5 minutes is locked by the next request after a worker restart; after a browser restart it is locked with the key still stored, and unlocks again |
 
 The 5-minute wait is simulated by moving `lastActivityAt` back in session storage. The alarm's own firing is covered by the unit tests, not in the browser.

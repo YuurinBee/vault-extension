@@ -1,6 +1,6 @@
 # Architecture
 
-How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell).
+How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell) plus M2's Paste VaultKey.
 
 ## Building and sideloading
 
@@ -24,7 +24,9 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/messages.ts` | Request, response and broadcast types between pages and the worker, and request validation |
 | `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
-| `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0, not yet used by the extension |
+| `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`) |
+| `src/ui/app/setup.tsx` | The setup screen shown when there is no Vault Key |
+| `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
 | `spike/` | The throwaway M0 [backup spike](backup-spike.md), built separately with `npm run build:spike` |
 
 ## Manifest
@@ -38,7 +40,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 
 | Area | Key | Contents |
 | --- | --- | --- |
-| `chrome.storage.local` | `vaultKey` | `{ version: 1, container, fingerprint }`: the passphrase-encrypted OpenSSH Vault Key (any text form `toOpenSshPem` accepts) and its `SHA256:` fingerprint. Validated on every read (`src/storage/vault-key-record.ts`) |
+| `chrome.storage.local` | `vaultKey` | `{ version: 1, container, fingerprint }`: the passphrase-encrypted OpenSSH Vault Key and its `SHA256:` fingerprint. Setup stores the container as one line of standard Base64, the form Android stores; reading accepts any text form `toOpenSshPem` accepts. Validated on every read (`src/storage/vault-key-record.ts`) |
 | `chrome.storage.session` | `session` | `{ passphrase, unlockedAt, lastActivityAt }` while unlocked. Memory only; cleared when the browser exits or the extension reloads; kept across service-worker restarts |
 
 Nothing else is stored yet. `chrome.storage.session` uses Chrome's default access level, so only extension pages and the worker can read it; the pages never do.
@@ -58,12 +60,22 @@ The service worker owns the session. Its rules come from the plan ("Session and 
 
 The page keeps the passphrase only for the unlock call and clears the field whatever the outcome. JavaScript strings cannot be zeroed, so the passphrase in the request and in session storage is released to the garbage collector rather than wiped. This is an inherent limit of the platform.
 
-## Trying it before M2
+## Setup: Paste VaultKey
 
-There is no setup screen until M2, so in M1 a Vault Key can only be stored by hand. Use a test key only. Open the service worker's console (`chrome://extensions` → **Inspect views: service worker**) and run:
+With no Vault Key stored, the app tab shows setup. It follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
 
-```js
-await chrome.storage.local.set({ vaultKey: { version: 1, container: `<encrypted OpenSSH key text>`, fingerprint: 'SHA256:<its fingerprint>' } });
-```
+1. **Key.** The user pastes the Vault Key copied from the Android app. The page checks the text at once with `validateImportedVaultKey`, without the passphrase. It accepts a PEM block, bare Base64, JSON, or Android's export text with metadata lines. It refuses blank text, an associated key's export (a `label:` line other than `VaultKey`), anything that is not an encrypted Ed25519 `openssh-key-v1` key passing Android's structural checks, and declared work factors outside 128–8192. After a paste the page tries to clear the clipboard and shows a notice if the browser refuses.
+2. **Passphrase.** A preview, debounced by 250 ms and skipped below 12 characters, shows the two rules (12 characters, zxcvbn score 3 or more), the score, the offline crack time and zxcvbn's advice. The preview never decides anything. **Log in** sends `{ type: 'import-vault-key', keyText, passphrase }`.
 
-The golden test key from `vault-kotlin/app/src/test/resources/golden/crypto-vectors.json` works, with the passphrase from `test/golden/vectors.ts`. Then open the app from the toolbar popup. `test/e2e/session.test.ts` does the same thing automatically.
+The worker (`SessionManager.importVaultKey`) repeats every check, because it is the one that stores the key:
+
+- It refuses with `vault-exists` if a valid Vault Key is already stored, so a second tab cannot replace it. A stored record that does not parse is replaced, since the state already shows it as `no-vault`.
+- It checks the key text, then the passphrase policy (`weak-passphrase`), before any bcrypt work.
+- It decrypts with `parseVaultKey`. A failure is `wrong-passphrase`.
+- Only then does it store `{ version: 1, container, fingerprint }` and start an unlocked session, exactly as an unlock does.
+
+A weak-passphrase refusal keeps the field filled so the preview can explain it. Any other refusal clears it, as on the unlock screen.
+
+**Not done yet, unlike Android:** the pasted Vault Key is not backed up to the relays and Brave Sync. Android backs it up during setup. The extension will once the backup writer lands later in M2 (plan, milestones).
+
+To try it, use a test key only: the golden key in `vault-kotlin/app/src/test/resources/golden/crypto-vectors.json` (`keys.encryptedEd25519Pem`) with the passphrase in `test/golden/vectors.ts`. `test/e2e/paste-setup.test.ts` runs the same flow automatically.

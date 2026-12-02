@@ -1,11 +1,12 @@
 /**
- * The full-tab app (`app.html`). M1 covers the lock screen and the unlocked
- * shell; onboarding (M2) and keys (M3) build on it.
+ * The full-tab app (`app.html`): setup when the browser has no Vault Key,
+ * the lock screen, and the unlocked shell that keys (M3) build on.
  */
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import type { VaultState } from '../../messages.js';
-import { describeUnlockFailure, send, useActivityReporting, useVaultState } from '../shared/client.js';
+import { describeFailure, send, useActivityReporting, useVaultState } from '../shared/client.js';
+import { SetUpVault } from './setup.js';
 
 function UnlockForm({ fingerprint, onUnlocked }: { fingerprint: string; onUnlocked: (state: VaultState) => void }) {
   const [passphrase, setPassphrase] = useState('');
@@ -21,7 +22,7 @@ function UnlockForm({ fingerprint, onUnlocked }: { fingerprint: string; onUnlock
       if (response.ok) {
         onUnlocked(response.state);
       } else {
-        setError('failure' in response ? describeUnlockFailure(response.failure) : 'Unlocking failed. Try again.');
+        setError('failure' in response ? describeFailure(response.failure) : 'Unlocking failed. Try again.');
       }
     } finally {
       // The page keeps the passphrase only for the unlock call (plan,
@@ -66,12 +67,7 @@ function App() {
   if (state === null) return <p class="muted">Loading…</p>;
   switch (state.status) {
     case 'no-vault':
-      return (
-        <section class="card">
-          <h2>No Vault Key on this browser</h2>
-          <p class="muted">Setting up a Vault Key (paste, recover or QR login) is not available in this build yet.</p>
-        </section>
-      );
+      return <SetUpVault onDone={setState} />;
     case 'locked':
       return <UnlockForm fingerprint={state.fingerprint} onUnlocked={setState} />;
     case 'unlocked':

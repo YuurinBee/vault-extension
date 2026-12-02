@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M1 (extension shell), gate met in automated browser tests on 2026-11-30; a manual check in Chrome or Brave is still to do. M0 closed on 2026-11-30.
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M2 (onboarding), started 2026-12-02 with Paste VaultKey and the passphrase policy. M1's gate is met in automated browser tests (2026-11-30); its manual check in Chrome or Brave is still to do. M0 closed on 2026-11-30.
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -36,8 +36,9 @@ Every row was decided in the planning session. Record a change to any of them he
 | Key IDs | Same `createdAt` scheme as Android | Wall-clock microseconds with a random 1–999 tail plus a monotonic guard |
 | Local storage | Passphrase-encrypted OpenSSH containers in `chrome.storage.local` | Same model as Android, without the Keystore wrap |
 | Key export | Copy to clipboard (cleared after 60 s), show as QR code, show public key and fingerprint | No file download |
+| Pasted key on the clipboard | Cleared after a paste when the browser allows it; a failed clear shows a notice instead of blocking | Android refuses to continue when it cannot clear. The pasted text is the encrypted key, never plaintext. Decided 2026-12-02 |
 | Clock and network check | Before backup writes only | Viewing and exporting stored keys works offline |
-| Passphrase policy | Same length and zxcvbn floors as Android (D9) | Applies to Paste and Recover |
+| Passphrase policy | Same length and zxcvbn floors as Android (D9), measured with Dropbox `zxcvbn` 4.4.2 | Applies to Paste and Recover. Changed 2026-12-02 from `zxcvbn-ts`: Android's zxcvbn4j ports 4.4.2, and `zxcvbn-ts` changed the dictionaries and scoring, so a passphrase Android accepted could be refused when the same Vault Key is pasted. Costs about 800 KB per bundle (app page and worker) instead of about 400 KB |
 | Work factor | Fixed at 128 for new keys; accept 128–8192 on parse (D12) | No Settings menu |
 | Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
 | Brave Sync | `brave-sync-ts` for transport, auth, Nigori and password entities; the Vault record contract and the 25th word live in the extension (`src/brave/`) | Changed 2026-11-30 from "extended upstream": custom endpoints already work through `serverUrl`, and Android also keeps the record contract in its app layer, not in its Brave client. Upstream gets only general fixes |
@@ -120,11 +121,11 @@ flowchart TD
 | `vkbckp` backup seed | `meltify-ts` `deriveSubaccountSeed(seed, 'vkbckp')` | None; same `SHA256(SHA256(label) \|\| seed)` |
 | NIP-44, NIP-42, event signing | `nostr-tools` | Reading is done (M0 spike): kind 37801/37802 decoding in `src/nostr/backup-records.ts`, a one-shot relay reader with NIP-42 in `src/nostr/relay-fetch.ts` (raw WebSocket, not nostr-tools' `Relay`; see [backup spike](backup-spike.md#design-notes)). Writing records and publishing are still to do. NIP-44 goes through `src/crypto/nip44.ts`, which blocks nostr-tools' non-standard >65,535-byte format ([testing](testing.md#nip-44-message-size)) |
 | Brave Sync client, Nigori, password records | `brave-sync-ts` | Reading is done (M0 spike): `src/brave/list-passwords.ts` (read-only list; a chain with no Nigori is reported, never initialized), `src/brave/backup-records.ts` (URL/username/`label:` note contract), `src/brave/sync-code.ts` (25th word with noon-UTC rounding and modulo-2048 wrap). Parity with Android's Kotlin Brave client is pinned in `test/golden/brave-parity.test.ts`. Upstream fix needed and made: GET_UPDATES failures used to read as an empty chain ([backup spike](backup-spike.md#brave-sync-findings)). Writing records is still to do |
-| `VaultKeyPassphrasePolicy`, `PassphraseStrengthChecker` | `zxcvbn-ts` | Same length floor and score; about 400 KB of dictionaries |
+| `VaultKeyPassphrasePolicy`, `PassphraseStrengthChecker` | `zxcvbn` 4.4.2, wrapped by `src/onboarding/passphrase-policy.ts` | Done (2026-12-02): 12-character floor, score 3, product terms, inputs over 256 characters score 0. Android's own test cases pass. The preview shows score, crack time and zxcvbn's advice, but not Android's per-match details sheet |
 | `KeyConsolidationEngine` | New TypeScript module | Port the serial index → restore → backup → verify loop, one mutex, quorum rule |
 | `RemoteOperationPrecondition` | New module | See Architecture |
 | `newKeyCreatedAt`, `KeyService.nextCreatedAt` | New module | Microseconds plus random 1–999 tail, monotonic guard against stored IDs |
-| QR intake (`ImportedKeyValidation`) | `BarcodeDetector` with `jsQR` fallback | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste |
+| QR intake (`ImportedKeyValidation`) | `BarcodeDetector` with `jsQR` fallback | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste: `src/onboarding/imported-key.ts` (done 2026-12-02 for Paste) |
 | Compose UI | Preact | Full-tab app plus popup |
 
 Every shared piece must pass the Android golden vectors in `vault-kotlin/app/src/test/resources/golden/` before the extension writes a single backup. Records written by the extension must be byte-compatible with what Android reads, and the reverse.
@@ -182,12 +183,14 @@ No dates yet. Each milestone ends with its gate.
 2. **M1 – Extension shell**
     - [x] MV3 + Preact scaffold, build and sideload packaging (2026-11-30): `npm run build` and `npm run package`; see [architecture](architecture.md).
     - [x] Storage layer, session, idle lock, unlock screen and popup (2026-11-30).
-    - [ ] Manual check of the gate in Chrome or Brave (needs the devtools snippet in [architecture](architecture.md#trying-it-before-m2), since setup arrives in M2).
+    - [ ] Manual check of the gate in Chrome or Brave. Set up the golden test key with Paste VaultKey ([architecture](architecture.md#setup-paste-vaultkey)); the devtools snippet it replaced is no longer needed.
     - Gate: locks and unlocks correctly across browser restarts and service-worker restarts. **Met in automated tests on 2026-11-30** (`test/e2e/session.test.ts`, Playwright Chromium 1255, headless).
 3. **M2 – Onboarding**
-    - Paste VaultKey, Recover VaultKey, Login with QR Code.
-    - Passphrase policy and strength meter.
-    - Vault Key backup with quorum and clock check.
+    - [x] Paste VaultKey (2026-12-02): two-step setup screen, key checked before the passphrase, the worker re-checks everything, stores the container and starts an unlocked session. Not yet backed up remotely: Android backs up during setup, and the extension will once the backup writer lands (below).
+    - [ ] Recover VaultKey.
+    - [ ] Login with QR Code.
+    - [x] Passphrase policy and strength preview (2026-12-02).
+    - [ ] Vault Key backup with quorum and clock check, including for a Vault Key pasted before the writer existed.
     - Make `brave-sync-ts`'s Node-only DNS fallback tree-shakable or browser-guarded before it is bundled into the worker ([backup spike](backup-spike.md#still-open)).
     - Gate: a Vault set up on Android opens in the extension by all three paths.
 4. **M3 – Keys**

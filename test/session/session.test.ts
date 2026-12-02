@@ -10,7 +10,7 @@ import {
 import { MemoryStorageArea } from '../../src/storage/area.js';
 import { VAULT_KEY_STORAGE_KEY, type VaultKeyRecord } from '../../src/storage/vault-key-record.js';
 import { cryptoVectors, ENCRYPTED_FIXTURE_PASSPHRASE } from '../golden/vectors.js';
-import { KeyParseError, UnsupportedKdfRoundsError } from 'meltify-ts';
+import { decodeOpenSSHPem, KeyParseError, UnsupportedKdfRoundsError } from 'meltify-ts';
 
 const FINGERPRINT = 'SHA256:test-fingerprint';
 const PASSPHRASE = 'correct horse battery staple';
@@ -238,5 +238,131 @@ describe('fingerprintOfVaultKey (real decryption)', () => {
 
   it('throws KeyParseError on a wrong passphrase', () => {
     expect(() => fingerprintOfVaultKey(cryptoVectors.keys.encryptedEd25519Pem, 'wrong')).toThrow(KeyParseError);
+  });
+});
+
+describe('SessionManager.importVaultKey (Paste VaultKey)', () => {
+  const [vector] = cryptoVectors.vectors;
+  const goldenPem = cryptoVectors.keys.encryptedEd25519Pem;
+  const goldenBase64 = decodeOpenSSHPem(goldenPem).b64;
+  // A passphrase that passes the policy but does not open the golden key.
+  const STRONG_BUT_WRONG = 'Correct1 horse! battery';
+
+  /** No Vault yet; decryption is faked for the golden key unless `realCrypto`. */
+  function importSetup(options: { realCrypto?: boolean } = {}) {
+    const local = new MemoryStorageArea();
+    const session = new MemoryStorageArea();
+    const alarm: { at: number | null } = { at: null };
+    const notifications: VaultState[] = [];
+    const manager = new SessionManager({
+      local,
+      session,
+      now: () => START,
+      scheduleIdleCheck: async (at) => {
+        alarm.at = at;
+      },
+      cancelIdleCheck: async () => {
+        alarm.at = null;
+      },
+      notifyStateChanged: (state) => notifications.push(state),
+      ...(options.realCrypto
+        ? {}
+        : {
+            decryptFingerprint: (container: string, passphrase: string) => {
+              if (container !== goldenBase64 || passphrase !== ENCRYPTED_FIXTURE_PASSPHRASE) {
+                throw new KeyParseError('incorrect passphrase or corrupted key');
+              }
+              return vector!.sshFingerprint;
+            },
+          }),
+    });
+    return { manager, local, session, alarm, notifications };
+  }
+
+  it('stores the key as one line of Base64 and starts an unlocked session', async () => {
+    const { manager, local, session, alarm, notifications } = importSetup();
+    const result = await manager.importVaultKey(goldenPem, ENCRYPTED_FIXTURE_PASSPHRASE);
+    const unlocked = { status: 'unlocked', fingerprint: vector!.sshFingerprint, idleLockAt: START + IDLE_LOCK_MS };
+    expect(result).toEqual({ ok: true, state: unlocked });
+    expect(local.data.get(VAULT_KEY_STORAGE_KEY)).toEqual({
+      version: 1,
+      container: goldenBase64,
+      fingerprint: vector!.sshFingerprint,
+    });
+    expect(JSON.stringify([...local.data])).not.toContain(ENCRYPTED_FIXTURE_PASSPHRASE);
+    expect(session.data.get(SESSION_STORAGE_KEY)).toMatchObject({ passphrase: ENCRYPTED_FIXTURE_PASSPHRASE });
+    expect(alarm.at).toBe(START + IDLE_LOCK_MS);
+    expect(notifications).toEqual([unlocked]);
+  });
+
+  it.each([
+    ['a weak passphrase', goldenPem, 'Password1!', { code: 'weak-passphrase' }],
+    ['a strong but wrong passphrase', goldenPem, STRONG_BUT_WRONG, { code: 'wrong-passphrase' }],
+    ['blank key text', '  ', ENCRYPTED_FIXTURE_PASSPHRASE, { code: 'empty-key' }],
+    ['an unencrypted key', cryptoVectors.keys.unencryptedEd25519Pem, ENCRYPTED_FIXTURE_PASSPHRASE, { code: 'invalid-key' }],
+  ])('refuses %s and stores nothing', async (_name, keyText, passphrase, failure) => {
+    const { manager, local, session, notifications } = importSetup();
+    expect(await manager.importVaultKey(keyText, passphrase)).toEqual({
+      ok: false,
+      failure,
+      state: { status: 'no-vault' },
+    });
+    expect(local.data.size).toBe(0);
+    expect(session.data.size).toBe(0);
+    expect(notifications).toEqual([]);
+  });
+
+  it('checks the passphrase policy before decrypting', async () => {
+    let decrypted = false;
+    const guarded = new SessionManager({
+      local: new MemoryStorageArea(),
+      session: new MemoryStorageArea(),
+      now: () => START,
+      scheduleIdleCheck: async () => {},
+      cancelIdleCheck: async () => {},
+      notifyStateChanged: () => {},
+      decryptFingerprint: () => {
+        decrypted = true;
+        return vector!.sshFingerprint;
+      },
+    });
+    expect((await guarded.importVaultKey(goldenPem, 'vaultkey1234!')).ok).toBe(false);
+    expect(decrypted).toBe(false);
+  });
+
+  it('never replaces a usable Vault Key', async () => {
+    const { manager, local } = importSetup();
+    expect((await manager.importVaultKey(goldenPem, ENCRYPTED_FIXTURE_PASSPHRASE)).ok).toBe(true);
+    const stored = local.data.get(VAULT_KEY_STORAGE_KEY);
+    const second = await manager.importVaultKey(goldenPem, ENCRYPTED_FIXTURE_PASSPHRASE);
+    expect(second).toMatchObject({ ok: false, failure: { code: 'vault-exists' } });
+    expect(local.data.get(VAULT_KEY_STORAGE_KEY)).toEqual(stored);
+  });
+
+  it('replaces a stored record that does not parse, which already shows as no vault', async () => {
+    const { manager, local } = importSetup();
+    await local.set({ [VAULT_KEY_STORAGE_KEY]: { version: 99 } });
+    expect(await manager.getState()).toEqual({ status: 'no-vault' });
+    expect((await manager.importVaultKey(goldenPem, ENCRYPTED_FIXTURE_PASSPHRASE)).ok).toBe(true);
+    expect(local.data.get(VAULT_KEY_STORAGE_KEY)).toMatchObject({ container: goldenBase64 });
+  });
+
+  it('imports the Android golden key with real decryption, and the stored key unlocks again', async () => {
+    const { manager } = importSetup({ realCrypto: true });
+    expect((await manager.importVaultKey(goldenPem, ENCRYPTED_FIXTURE_PASSPHRASE)).ok).toBe(true);
+    await manager.lock();
+    expect(await manager.unlock(ENCRYPTED_FIXTURE_PASSPHRASE)).toMatchObject({
+      ok: true,
+      state: { status: 'unlocked', fingerprint: vector!.sshFingerprint },
+    });
+  });
+
+  it('refuses a strong but wrong passphrase with real decryption', async () => {
+    const { manager, local } = importSetup({ realCrypto: true });
+    expect(await manager.importVaultKey(goldenPem, STRONG_BUT_WRONG)).toMatchObject({
+      ok: false,
+      failure: { code: 'wrong-passphrase' },
+    });
+    expect(local.data.size).toBe(0);
   });
 });

@@ -54,6 +54,8 @@ async function handle(message: unknown): Promise<Response> {
   switch (request.type) {
     case 'get-state':
       return { ok: true, state: await sessionManager.getState() };
+    case 'import-vault-key':
+      return sessionManager.importVaultKey(request.keyText, request.passphrase);
     case 'unlock':
       return sessionManager.unlock(request.passphrase);
     case 'lock':

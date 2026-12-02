@@ -18,10 +18,12 @@
  * tested in Node; `src/background/service-worker.ts` wires it to Chrome.
  */
 import { KeyParseError, PassphraseRequiredError, sshFingerprintSha256, UnsupportedKdfRoundsError } from 'meltify-ts';
-import type { UnlockFailure, VaultState } from '../messages.js';
+import type { ImportFailure, UnlockFailure, VaultState } from '../messages.js';
 import type { StorageArea } from '../storage/area.js';
-import { CorruptVaultKeyRecordError, readVaultKeyRecord } from '../storage/vault-key-record.js';
+import { CorruptVaultKeyRecordError, readVaultKeyRecord, writeVaultKeyRecord } from '../storage/vault-key-record.js';
 import { parseVaultKey } from '../crypto/ssh-key.js';
+import { validateImportedVaultKey } from '../onboarding/imported-key.js';
+import { isPassphraseAcceptable } from '../onboarding/passphrase-policy.js';
 
 export const IDLE_LOCK_MS = 5 * 60 * 1000;
 
@@ -53,6 +55,7 @@ export interface SessionDeps {
 }
 
 export type UnlockResult = { ok: true; state: VaultState } | { ok: false; failure: UnlockFailure; state: VaultState };
+export type ImportResult = { ok: true; state: VaultState } | { ok: false; failure: ImportFailure; state: VaultState };
 
 /** Production `decryptFingerprint`: Android's work-factor band applies. */
 export function fingerprintOfVaultKey(container: string, passphrase: string): string {
@@ -128,14 +131,74 @@ export class SessionManager {
       // means the record was tampered with or mixed up; refuse it.
       if (fingerprint !== record.fingerprint) return fail({ code: 'corrupt-vault-key' });
 
-      const now = this.deps.now();
-      const session: StoredSession = { passphrase, unlockedAt: now, lastActivityAt: now };
-      await this.deps.session.set({ [SESSION_STORAGE_KEY]: session });
-      await this.deps.scheduleIdleCheck(now + IDLE_LOCK_MS);
-      const state: VaultState = { status: 'unlocked', fingerprint, idleLockAt: now + IDLE_LOCK_MS };
-      this.deps.notifyStateChanged(state);
-      return { ok: true, state };
+      return { ok: true, state: await this.startSession(fingerprint, passphrase) };
     });
+  }
+
+  /**
+   * Paste VaultKey (Android's `OnboardingViewModel.performSetup`): checks the
+   * key text and the passphrase policy, proves the passphrase by decrypting,
+   * stores the encrypted container and starts an unlocked session.
+   *
+   * Every check the page already made is repeated here, because the worker is
+   * the one that stores the key and must not depend on the page's checks.
+   * Order: key text, then the passphrase policy (so a weak passphrase is
+   * refused before any bcrypt work), then decryption.
+   *
+   * Not yet done here, unlike Android: backing the Vault Key up to the relays
+   * and Brave Sync. That arrives with the backup writer later in M2.
+   */
+  importVaultKey(keyText: string, passphrase: string): Promise<ImportResult> {
+    return this.serialized(async () => {
+      const fail = async (failure: ImportFailure): Promise<ImportResult> => ({
+        ok: false,
+        failure,
+        state: await this.currentState(),
+      });
+      // Setup never overwrites a usable Vault Key, so a second tab cannot
+      // replace the key the first one set up. A record that does not parse is
+      // replaced: the state already shows it as `no-vault`, so refusing here
+      // would leave the user with no way forward.
+      let existing = null;
+      try {
+        existing = await readVaultKeyRecord(this.deps.local);
+      } catch (error) {
+        if (!(error instanceof CorruptVaultKeyRecordError)) throw error;
+      }
+      if (existing !== null) return fail({ code: 'vault-exists' });
+
+      const key = validateImportedVaultKey(keyText);
+      if (!key.ok) return fail(key.error);
+      if (!isPassphraseAcceptable(passphrase)) return fail({ code: 'weak-passphrase' });
+
+      let fingerprint: string;
+      try {
+        fingerprint = this.decryptFingerprint(key.container, passphrase);
+      } catch (error) {
+        // The rounds were checked above, so `UnsupportedKdfRoundsError` cannot
+        // occur; anything that fails to decrypt is a wrong passphrase.
+        if (error instanceof KeyParseError || error instanceof PassphraseRequiredError) {
+          return fail({ code: 'wrong-passphrase' });
+        }
+        throw error;
+      }
+
+      // Stored only after the passphrase proved the key, as on Android: a key
+      // nobody can open never reaches storage.
+      await writeVaultKeyRecord(this.deps.local, { version: 1, container: key.container, fingerprint });
+      return { ok: true, state: await this.startSession(fingerprint, passphrase) };
+    });
+  }
+
+  /** Puts the proven passphrase in session storage and arms the idle lock. */
+  private async startSession(fingerprint: string, passphrase: string): Promise<VaultState> {
+    const now = this.deps.now();
+    const session: StoredSession = { passphrase, unlockedAt: now, lastActivityAt: now };
+    await this.deps.session.set({ [SESSION_STORAGE_KEY]: session });
+    await this.deps.scheduleIdleCheck(now + IDLE_LOCK_MS);
+    const state: VaultState = { status: 'unlocked', fingerprint, idleLockAt: now + IDLE_LOCK_MS };
+    this.deps.notifyStateChanged(state);
+    return state;
   }
 
   lock(): Promise<VaultState> {

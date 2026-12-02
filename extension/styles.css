@@ -41,3 +41,9 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
 button:disabled { opacity: 0.6; cursor: default; }
 .status { font-weight: 600; margin: 0 0 0.5rem; }
 .actions { display: flex; gap: 0.5rem; }
+textarea { font: 0.85rem ui-monospace, monospace; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); resize: vertical; }
+.strength { display: grid; gap: 0.25rem; }
+.strength meter { width: 100%; }
+.requirements { list-style: none; margin: 0; padding: 0; }
+.requirements .met { color: var(--fg); }
+.requirements .unmet { color: var(--muted); }
