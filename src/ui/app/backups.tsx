@@ -101,6 +101,21 @@ export function keyBackupSummary(overview: BackupOverview, createdAt: number): s
   return `Backed up to ${held} of ${overview.sources.length} sources`;
 }
 
+/** The dot colour for a key's backup line: green when every source holds it, amber otherwise. */
+export function keyBackupTone(overview: BackupOverview, createdAt: number): 'ok' | 'warn' | 'idle' {
+  const statuses = overview.keys.statuses[String(createdAt)];
+  if (statuses === undefined) return 'idle';
+  return overview.sources.every((source) => statuses[source.id]?.state === 'present') ? 'ok' : 'warn';
+}
+
+/** The tone of one source's status text, for the dot beside it. */
+function keySourceTone(status: KeySourceStatus | undefined): 'ok' | 'warn' | 'bad' | 'idle' {
+  if (status === undefined) return 'idle';
+  if (status.state === 'present') return 'ok';
+  if (status.state === 'backup-failed' || status.state === 'unknown') return 'bad';
+  return 'warn';
+}
+
 /** What the worker is doing, or waiting for, in one line; `null` when idle. */
 function activityLine(overview: BackupOverview): string | null {
   const { running, waiting, retryAt, blocked } = overview.activity;
@@ -116,19 +131,24 @@ function activityLine(overview: BackupOverview): string | null {
   return null;
 }
 
-/** The line at the top of the key list. */
-export function BackupSummary({ overview, onOpen }: { overview: BackupOverview | null; onOpen: () => void }) {
+/** The strip above the key list: is the Vault Key safe, what is running, and the way to the Backups screen. */
+export function BackupStrip({ overview, onOpen }: { overview: BackupOverview | null; onOpen: () => void }) {
   if (overview === null) return null;
   const activity = activityLine(overview);
-  const vaultKey = overview.vaultKey.quorumReached
-    ? 'Vault Key backed up.'
-    : 'Vault Key not backed up yet: it needs a copy on at least one relay and one Brave Sync server.';
+  const held = overview.vaultKey.quorumReached;
   return (
-    <div class="backup-summary" role="status">
-      <p class={overview.vaultKey.quorumReached ? 'muted' : 'error'}>{vaultKey}</p>
-      {overview.keys.pending > 0 && <p class="muted">Some key backups are waiting for a retry.</p>}
-      {activity && <p class="muted">{activity}</p>}
-      <button type="button" class="secondary" onClick={onOpen}>
+    <div class="backup-strip" aria-live="polite">
+      <div>
+        <span class="status" data-tone={held ? 'ok' : 'bad'}>
+          {held ? 'Vault Key backed up' : 'Vault Key not backed up yet'}
+        </span>
+        {!held && (
+          <p class="muted small">It needs a copy on at least one relay and one Brave Sync server.</p>
+        )}
+        {overview.keys.pending > 0 && <p class="muted small">Some key backups are waiting for a retry.</p>}
+        {activity && <p class="muted small">{activity}</p>}
+      </div>
+      <button type="button" class="secondary small" onClick={onOpen}>
         Backups
       </button>
     </div>
@@ -146,32 +166,31 @@ async function backUpNow(request: { scope: 'all' } | { scope: 'key'; createdAt: 
   return 'Could not start the backup. Try again.';
 }
 
-function SourceTable({ overview, rows }: { overview: BackupOverview; rows: Array<{ id: string; text: string; when: number | null }> }) {
+/** One row per source: its name and kind, a status, and when a copy was last confirmed. */
+function SourceRows({
+  overview,
+  rows,
+}: {
+  overview: BackupOverview;
+  rows: Array<{ id: string; text: string; tone: 'ok' | 'warn' | 'bad' | 'idle'; when: number | null }>;
+}) {
   return (
-    <table class="sources">
-      <thead>
-        <tr>
-          <th scope="col">Source</th>
-          <th scope="col">Status</th>
-          <th scope="col">Last confirmed</th>
-        </tr>
-      </thead>
-      <tbody>
-        {overview.sources.map((source) => {
-          const row = rows.find((r) => r.id === source.id)!;
-          return (
-            <tr key={source.id}>
-              <th scope="row">
-                {source.label}
-                <span class="muted"> {source.type === 'nostr-relay' ? 'Nostr relay' : 'Brave Sync'}</span>
-              </th>
-              <td>{row.text}</td>
-              <td>{formatTime(row.when)}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <ul class="sources">
+      {overview.sources.map((source) => {
+        const row = rows.find((r) => r.id === source.id)!;
+        return (
+          <li class="source" key={source.id}>
+            <span class="source-name">
+              {source.label} <span class="source-kind">{source.type === 'nostr-relay' ? 'Nostr relay' : 'Brave Sync'}</span>
+            </span>
+            <span class="status" data-tone={row.tone}>
+              {row.text}
+            </span>
+            <span class="source-when">Last confirmed: {formatTime(row.when)}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -191,11 +210,16 @@ export function KeyBackupStatus({
   const running = overview.activity.running === 'keys' || overview.activity.runningKey === createdAt;
   const busy = running || overview.activity.waiting > 0;
   return (
-    <div class="backup-status">
+    <div class="detail-section">
       <h3>Backup</h3>
-      <SourceTable
+      <SourceRows
         overview={overview}
-        rows={overview.sources.map((s) => ({ id: s.id, text: describeKeySource(statuses[s.id], running), when: statuses[s.id]?.lastSuccessAt ?? null }))}
+        rows={overview.sources.map((s) => ({
+          id: s.id,
+          text: describeKeySource(statuses[s.id], running),
+          tone: keySourceTone(statuses[s.id]),
+          when: statuses[s.id]?.lastSuccessAt ?? null,
+        }))}
       />
       {error && (
         <p class="error" role="alert">
@@ -219,7 +243,7 @@ export function Backups({ overview, onBack, setState }: { overview: BackupOvervi
   const [error, setError] = useState<string | null>(null);
   if (overview === null) {
     return (
-      <section class="card">
+      <section class="panel">
         <h2>Backups</h2>
         <p class="muted">Loading…</p>
       </section>
@@ -229,13 +253,15 @@ export function Backups({ overview, onBack, setState }: { overview: BackupOvervi
   const keyIds = Object.keys(overview.keys.statuses);
   const fullyBacked = keyIds.filter((id) => overview.sources.every((s) => overview.keys.statuses[id]![s.id]?.state === 'present')).length;
   return (
-    <section class="card">
-      <h2>Backups</h2>
-      <p class="muted">
-        Your Vault Key and keys are copied, encrypted, to two Nostr relays and two Brave Sync servers, the same ones the Android app uses.
-      </p>
+    <section class="panel">
+      <header>
+        <h2>Backups</h2>
+        <p class="muted">
+          Your Vault Key and keys are copied, encrypted, to two Nostr relays and two Brave Sync servers, the same ones the Android app uses.
+        </p>
+      </header>
       {activity && (
-        <p class="muted" role="status">
+        <p class="notice" role="status">
           {activity}
         </p>
       )}
@@ -245,15 +271,16 @@ export function Backups({ overview, onBack, setState }: { overview: BackupOvervi
           ? 'Backed up: at least one relay and one Brave Sync server hold it.'
           : 'Not backed up yet: it needs a copy on at least one relay and one Brave Sync server. Until then, new keys cannot be created.'}
       </p>
-      <SourceTable
+      <SourceRows
         overview={overview}
         rows={overview.sources.map((s) => ({
           id: s.id,
           text: describeVaultKeySource(overview.vaultKey.sources[s.id]),
+          tone: overview.vaultKey.sources[s.id]?.state === 'present' ? 'ok' : overview.vaultKey.sources[s.id] === undefined ? 'idle' : 'bad',
           when: overview.vaultKey.sources[s.id]?.lastSuccessAt ?? null,
         }))}
       />
-      <p class="muted">Last checked: {formatTime(overview.vaultKey.lastRunAt)}</p>
+      <p class="muted small">Last checked: {formatTime(overview.vaultKey.lastRunAt)}</p>
       <h3>Keys</h3>
       <p class="muted">
         {keyIds.length === 0

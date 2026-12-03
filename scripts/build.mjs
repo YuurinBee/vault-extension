@@ -6,7 +6,7 @@
  * The manifest version is taken from package.json so there is one source of truth.
  */
 import { build } from 'esbuild';
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
@@ -50,10 +50,8 @@ if (dynamicImports) {
   throw new Error(`service-worker.js contains dynamic import(), which MV3 workers reject: ${dynamicImports.join(', ')}`);
 }
 
-for (const name of await readdir(staticDir)) {
-  if (name === 'manifest.json') continue;
-  await copyFile(join(staticDir, name), join(out, name));
-}
+// Static files, including the bundled fonts in fonts/ (copied with their licences).
+await cp(staticDir, out, { recursive: true, filter: (source) => source !== join(staticDir, 'manifest.json') });
 const manifest = JSON.parse(await readFile(join(staticDir, 'manifest.json'), 'utf8'));
 manifest.version = version;
 await writeFile(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);

@@ -34,21 +34,25 @@ function UnlockForm({ fingerprint, onUnlocked }: { fingerprint: string; onUnlock
   };
 
   return (
-    <form class="card" onSubmit={submit}>
-      <h2>Unlock</h2>
-      <p class="muted">
-        Vault Key <code>{fingerprint}</code>
-      </p>
-      <label for="passphrase">Vault Key passphrase</label>
-      <input
-        id="passphrase"
-        type="password"
-        autocomplete="off"
-        autofocus
-        value={passphrase}
-        disabled={busy}
-        onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
-      />
+    <form class="panel" onSubmit={submit}>
+      <header>
+        <h2>Unlock</h2>
+        <p class="muted">
+          Vault Key <code>{fingerprint}</code>
+        </p>
+      </header>
+      <div class="field">
+        <label for="passphrase">Vault Key passphrase</label>
+        <input
+          id="passphrase"
+          type="password"
+          autocomplete="off"
+          autofocus
+          value={passphrase}
+          disabled={busy}
+          onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
+        />
+      </div>
       {error && (
         <p class="error" role="alert">
           {error}
@@ -61,19 +65,67 @@ function UnlockForm({ fingerprint, onUnlocked }: { fingerprint: string; onUnlock
   );
 }
 
+const STATUS = {
+  'no-vault': { text: 'Not set up', tone: 'idle' },
+  locked: { text: 'Locked', tone: 'idle' },
+  unlocked: { text: 'Unlocked', tone: 'ok' },
+} as const;
+
+/** The persistent top bar: name, lock state, and Lock while unlocked. */
+function TopBar({ state, setState }: { state: VaultState | null; setState: (state: VaultState) => void }) {
+  const status = state === null ? null : STATUS[state.status];
+  return (
+    <header class="topbar">
+      <div class="topbar-inner">
+        <span class="brand">
+          ZenTen <span>Vault</span>
+        </span>
+        {state !== null && status !== null && (
+          <div class="topbar-end">
+            <span class="status" data-tone={status.tone}>
+              {status.text}
+            </span>
+            {state.status === 'unlocked' && (
+              <button
+                type="button"
+                class="secondary small"
+                onClick={async () => {
+                  const response = await send({ type: 'lock' });
+                  if (response.ok) setState(response.state);
+                }}
+              >
+                Lock
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}
+
 function App() {
   const [state, setState] = useVaultState();
   useActivityReporting(state?.status === 'unlocked');
 
-  if (state === null) return <p class="muted">Loading…</p>;
-  switch (state.status) {
-    case 'no-vault':
-      return <SetUpVault onDone={setState} />;
-    case 'locked':
-      return <UnlockForm fingerprint={state.fingerprint} onUnlocked={setState} />;
-    case 'unlocked':
-      return <Keys fingerprint={state.fingerprint} setState={setState} />;
+  let screen;
+  let width = 'narrow';
+  if (state === null) {
+    screen = <p class="muted">Loading…</p>;
+  } else if (state.status === 'no-vault') {
+    screen = <SetUpVault onDone={setState} />;
+  } else if (state.status === 'locked') {
+    screen = <UnlockForm fingerprint={state.fingerprint} onUnlocked={setState} />;
+  } else {
+    screen = <Keys fingerprint={state.fingerprint} setState={setState} />;
+    width = 'wide';
   }
+  return (
+    <>
+      <TopBar state={state} setState={setState} />
+      <main class={`page ${width}`}>{screen}</main>
+    </>
+  );
 }
 
 render(<App />, document.getElementById('root')!);

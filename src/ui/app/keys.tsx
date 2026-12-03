@@ -8,12 +8,13 @@
  * passphrase check, and is dropped when the code is closed; clipboard copies
  * are made by the worker, so their text never reaches the page.
  */
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { BackupOverview, KeyList, KeySummary, VaultState } from '../../messages.js';
 import { MAX_KEY_NAME_LENGTH, MIN_KEY_NAME_LENGTH } from '../../keys/key-name.js';
 import { formatKeyCreatedAt } from '../../keys/export-text.js';
 import { clearClipboard, describeFailure, send } from '../shared/client.js';
-import { Backups, BackupSummary, KeyBackupStatus, keyBackupSummary, useBackupOverview } from './backups.js';
+import { Backups, BackupStrip, KeyBackupStatus, keyBackupSummary, keyBackupTone, useBackupOverview } from './backups.js';
 import { KeyQrCode } from './key-qr.js';
 
 type View = { name: 'list' } | { name: 'details'; createdAt: number } | { name: 'create' } | { name: 'backups' };
@@ -37,13 +38,19 @@ function KeyCard({
   keySummary,
   dateOnly,
   onOpen,
+  selected,
+  large,
   backup,
 }: {
   keySummary: KeySummary;
   dateOnly?: boolean;
   onOpen?: () => void;
+  /** Marks the card whose details are showing beside the list. */
+  selected?: boolean;
+  /** The details heading: the ID is shown larger. */
+  large?: boolean;
   /** One line about the key's remote copies, on the list. */
-  backup?: string;
+  backup?: { text: string; tone: 'ok' | 'warn' | 'idle' };
 }) {
   // A restored key without a name shows no name at all, never an identifier
   // in its place (Android's `keyCardIdentity`).
@@ -52,18 +59,28 @@ function KeyCard({
     <>
       <span class="key-name">{name}</span>
       <span class="key-id">{formatKeyId(keySummary.createdAt)}</span>
-      <span class="muted key-date">
+      <span class="key-meta">
         Created on {dateOnly ? formatCreatedDate(keySummary.createdAt) : formatCreatedAt(keySummary.createdAt)}
       </span>
-      {backup && <span class="muted key-backup">{backup}</span>}
+      {backup && (
+        <span class="status" data-tone={backup.tone}>
+          {backup.text}
+        </span>
+      )}
     </>
   );
   return onOpen ? (
-    <button type="button" class="key-card" onClick={onOpen} aria-label={`${name || 'Unnamed key'}, ${formatKeyId(keySummary.createdAt)}`}>
+    <button
+      type="button"
+      class="key-card"
+      aria-current={selected ? 'true' : undefined}
+      onClick={onOpen}
+      aria-label={`${name || 'Unnamed key'}, ${formatKeyId(keySummary.createdAt)}`}
+    >
       {body}
     </button>
   ) : (
-    <div class="key-card">{body}</div>
+    <div class={large ? 'key-card large' : 'key-card'}>{body}</div>
   );
 }
 
@@ -76,7 +93,7 @@ function CopyableValue({ label, value }: { label: string; value: string | null }
       {value !== null && (
         <button
           type="button"
-          class="secondary"
+          class="secondary small"
           aria-label={`Copy ${label}`}
           onClick={async () => {
             await navigator.clipboard.writeText(value);
@@ -137,23 +154,25 @@ function ExportPassphrase({
   };
 
   return (
-    <form class="card inset" onSubmit={submit}>
+    <form class="panel-inset" onSubmit={submit}>
       <h3>Confirm passphrase</h3>
       <p class="muted">
         {action === 'qr'
           ? 'Re-enter the passphrase that protects this key before showing its encrypted key as a QR code.'
           : 'Re-enter the passphrase that protects this key before exporting its encrypted key.'}
       </p>
-      <label for="export-passphrase">VaultKey Passphrase</label>
-      <input
-        id="export-passphrase"
-        type="password"
-        autocomplete="off"
-        autofocus
-        value={passphrase}
-        disabled={busy}
-        onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
-      />
+      <div class="field">
+        <label for="export-passphrase">VaultKey Passphrase</label>
+        <input
+          id="export-passphrase"
+          type="password"
+          autocomplete="off"
+          autofocus
+          value={passphrase}
+          disabled={busy}
+          onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
+        />
+      </div>
       {error && (
         <p class="error" role="alert">
           {error}
@@ -194,14 +213,20 @@ function KeyDetails({
   };
 
   return (
-    <section class="card">
-      <h2>Key Details</h2>
-      <KeyCard keySummary={keySummary} />
-      <h3>SSH public key</h3>
-      <CopyableValue label="SSH public key" value={keySummary.publicKey} />
-      <h3>SSH key fingerprint</h3>
-      <CopyableValue label="SSH key fingerprint" value={keySummary.fingerprint} />
-      <p class="muted">KDF rounds: {keySummary.rounds ?? 'Unavailable'}</p>
+    <section class="panel">
+      <header>
+        <h2>Key Details</h2>
+      </header>
+      <KeyCard keySummary={keySummary} large />
+      <div class="detail-section">
+        <h3>SSH public key</h3>
+        <CopyableValue label="SSH public key" value={keySummary.publicKey} />
+      </div>
+      <div class="detail-section">
+        <h3>SSH key fingerprint</h3>
+        <CopyableValue label="SSH key fingerprint" value={keySummary.fingerprint} />
+      </div>
+      <p class="muted small">KDF rounds: {keySummary.rounds ?? 'Unavailable'}</p>
       <div class="actions">
         <button type="button" onClick={() => start('clipboard')}>
           Export Key to Clipboard
@@ -229,17 +254,18 @@ function KeyDetails({
         </p>
       )}
       {qrText !== null && (
-        <div class="card inset">
+        <div class="panel-inset">
           <h3>Key QR code</h3>
           <KeyQrCode text={qrText} label={`QR code of the encrypted key ${formatKeyId(keySummary.createdAt)}`} />
-          <p class="muted">Anyone who scans this code gets the passphrase-encrypted key. The passphrase is still required to use it.</p>
+          <p class="muted small">Anyone who scans this code gets the passphrase-encrypted key. The passphrase is still required to use it.</p>
           <button type="button" class="secondary" onClick={() => setQrText(null)}>
             Close
           </button>
         </div>
       )}
       <KeyBackupStatus overview={overview} createdAt={keySummary.createdAt} setState={setState} />
-      <button type="button" class="secondary" onClick={onBack}>
+      {/* Beside the list (wide screens) nothing needs closing; on narrow ones Back returns to the list. */}
+      <button type="button" class="secondary only-narrow" onClick={onBack}>
         Back
       </button>
     </section>
@@ -269,14 +295,16 @@ function LocalKeyBackup({ keySummary, onDone, setState }: { keySummary: KeySumma
 
   if (step === 'export') {
     return (
-      <section class="card">
-        <h2>Export Key</h2>
+      <section class="panel">
+        <header>
+          <h2>Export Key</h2>
+          <p class="muted">
+            Copy this key's encrypted OpenSSH private key and save it in a trusted notes app or password manager. This is required
+            before continuing.
+          </p>
+        </header>
         <KeyCard keySummary={keySummary} />
-        <p>
-          Copy this key's encrypted OpenSSH private key and save it in a trusted notes app or password manager. This is required before
-          continuing.
-        </p>
-        <p class="muted">The clipboard is cleared {CLEAR_DELAY_SECONDS} seconds after copying.</p>
+        <p class="muted small">The clipboard is cleared {CLEAR_DELAY_SECONDS} seconds after copying.</p>
         {error && (
           <p class="error" role="alert">
             {error}
@@ -305,7 +333,7 @@ function LocalKeyBackup({ keySummary, onDone, setState }: { keySummary: KeySumma
 
   return (
     <form
-      class="card"
+      class="panel"
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -322,23 +350,27 @@ function LocalKeyBackup({ keySummary, onDone, setState }: { keySummary: KeySumma
         }
       }}
     >
-      <h2>Confirm Backup</h2>
-      <p>Copy the saved key back from where you saved it, then paste it below so Vault can confirm you kept it.</p>
-      <label for="saved-key">Saved key</label>
-      <textarea
-        id="saved-key"
-        rows={8}
-        spellcheck={false}
-        autocomplete="off"
-        value={keyText}
-        disabled={busy}
-        onInput={(event) => setKeyText((event.target as HTMLTextAreaElement).value)}
-        onPaste={() => {
-          // Let the paste land in the field, then clear the clipboard, as Android does.
-          void clearClipboard().then((cleared) => setClipboardNotice(!cleared));
-        }}
-      />
-      {clipboardNotice && <p class="muted">Vault could not clear the clipboard. Clear it yourself when you are done.</p>}
+      <header>
+        <h2>Confirm Backup</h2>
+        <p class="muted">Copy the saved key back from where you saved it, then paste it below so Vault can confirm you kept it.</p>
+      </header>
+      <div class="field">
+        <label for="saved-key">Saved key</label>
+        <textarea
+          id="saved-key"
+          rows={8}
+          spellcheck={false}
+          autocomplete="off"
+          value={keyText}
+          disabled={busy}
+          onInput={(event) => setKeyText((event.target as HTMLTextAreaElement).value)}
+          onPaste={() => {
+            // Let the paste land in the field, then clear the clipboard, as Android does.
+            void clearClipboard().then((cleared) => setClipboardNotice(!cleared));
+          }}
+        />
+      </div>
+      {clipboardNotice && <p class="notice">Vault could not clear the clipboard. Clear it yourself when you are done.</p>}
       {error && (
         <p class="error" role="alert">
           {error}
@@ -395,33 +427,39 @@ function NewKey({ onCreated, onCancel, setState }: { onCreated: (key: KeySummary
   };
 
   return (
-    <form class="card" onSubmit={submit}>
-      <h2>Create New Key</h2>
-      <p class="muted">The new key is protected by your Vault Key passphrase.</p>
-      <label for="new-key-passphrase">VaultKey Passphrase</label>
-      <input
-        id="new-key-passphrase"
-        type="password"
-        autocomplete="off"
-        autofocus
-        value={passphrase}
-        disabled={busy}
-        onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
-      />
-      <label for="new-key-name">Key Name</label>
-      <input
-        id="new-key-name"
-        type="text"
-        autocomplete="off"
-        maxLength={MAX_KEY_NAME_LENGTH * 2}
-        value={keyName}
-        disabled={busy}
-        aria-describedby="new-key-name-hint"
-        onInput={(event) => setKeyName((event.target as HTMLInputElement).value)}
-      />
-      <p id="new-key-name-hint" class="muted">
-        {MIN_KEY_NAME_LENGTH}-{MAX_KEY_NAME_LENGTH} characters
-      </p>
+    <form class="panel" onSubmit={submit}>
+      <header>
+        <h2>Create New Key</h2>
+        <p class="muted">The new key is protected by your Vault Key passphrase.</p>
+      </header>
+      <div class="field">
+        <label for="new-key-passphrase">VaultKey Passphrase</label>
+        <input
+          id="new-key-passphrase"
+          type="password"
+          autocomplete="off"
+          autofocus
+          value={passphrase}
+          disabled={busy}
+          onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
+        />
+      </div>
+      <div class="field">
+        <label for="new-key-name">Key Name</label>
+        <input
+          id="new-key-name"
+          type="text"
+          autocomplete="off"
+          maxLength={MAX_KEY_NAME_LENGTH * 2}
+          value={keyName}
+          disabled={busy}
+          aria-describedby="new-key-name-hint"
+          onInput={(event) => setKeyName((event.target as HTMLInputElement).value)}
+        />
+        <p id="new-key-name-hint" class="hint">
+          {MIN_KEY_NAME_LENGTH}-{MAX_KEY_NAME_LENGTH} characters
+        </p>
+      </div>
       {error && (
         <p class="error" role="alert">
           {error}
@@ -465,8 +503,10 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
   // Android's RootScreen: an owed local backup takes over the app until it is confirmed.
   const owed = keyList?.pendingLocalBackup[0];
   const owedKey = owed === undefined ? undefined : keyList?.keys.find((key) => key.createdAt === owed);
+  // Single-purpose screens (a form, the backup takeover) use a narrower column.
+  const column = (content: ComponentChildren) => <div class="col">{content}</div>;
   if (owedKey) {
-    return (
+    return column(
       <LocalKeyBackup
         key={owedKey.createdAt}
         keySummary={owedKey}
@@ -475,12 +515,12 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
           setView({ name: 'details', createdAt: owedKey.createdAt });
           void refresh();
         }}
-      />
+      />,
     );
   }
 
   if (view.name === 'create') {
-    return (
+    return column(
       <NewKey
         setState={setState}
         onCancel={() => setView({ name: 'list' })}
@@ -488,90 +528,86 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
           void refresh();
           setView({ name: 'details', createdAt: key.createdAt });
         }}
-      />
+      />,
     );
   }
 
   if (view.name === 'backups') {
-    return <Backups overview={overview} setState={setState} onBack={() => setView({ name: 'list' })} />;
+    return column(<Backups overview={overview} setState={setState} onBack={() => setView({ name: 'list' })} />);
   }
 
-  if (view.name === 'details') {
-    const found = keyList?.keys.find((key) => key.createdAt === view.createdAt);
-    if (found) return <KeyDetails keySummary={found} overview={overview} setState={setState} onBack={() => setView({ name: 'list' })} />;
-    if (keyList !== null) {
-      return (
-        <section class="card">
-          <h2>Key Details</h2>
-          <p class="error">Key not found</p>
-          <button type="button" class="secondary" onClick={() => setView({ name: 'list' })}>
-            Back
-          </button>
-        </section>
-      );
-    }
-  }
+  const selected = view.name === 'details' ? keyList?.keys.find((key) => key.createdAt === view.createdAt) : undefined;
+  const sorted = keyList === null ? [] : [...keyList.keys].reverse();
 
   return (
-    <section class="card">
-      <div class="title-row">
-        <h2>Keys</h2>
-        <button
-          type="button"
-          class="secondary"
-          onClick={async () => {
-            const response = await send({ type: 'lock' });
-            if (response.ok) setState(response.state);
-          }}
-        >
-          Lock
-        </button>
-      </div>
-      <p class="muted">
-        Vault Key <code>{fingerprint}</code>. Locks after 5 minutes without use, and when the browser closes.
-      </p>
-      <BackupSummary overview={overview} onOpen={() => setView({ name: 'backups' })} />
-      {error && (
-        <p class="error" role="alert">
-          {error}
-        </p>
-      )}
-      {keyList === null && error === null && <p class="muted">Loading…</p>}
-      {keyList !== null && keyList.keys.length === 0 && (
-        <div>
-          <p>No keys yet</p>
-          <p class="muted">Create a key to get started.</p>
-        </div>
-      )}
-      {keyList !== null && keyList.keys.length > 0 && (
-        <ul class="key-list">
-          {[...keyList.keys].reverse().map((key) => (
-            <li key={key.createdAt}>
-              <KeyCard
-                keySummary={key}
-                dateOnly
-                backup={overview === null ? undefined : keyBackupSummary(overview, key.createdAt)}
-                onOpen={() => setView({ name: 'details', createdAt: key.createdAt })}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {keyList !== null && keyList.unreadable > 0 && (
-        <p class="error">
-          {keyList.unreadable === 1 ? '1 stored key could not be read.' : `${keyList.unreadable} stored keys could not be read.`}
-        </p>
-      )}
-      {keyList !== null && (
-        <>
-          <button type="button" disabled={!keyList.canCreate} onClick={() => setView({ name: 'create' })}>
-            Create New Key
-          </button>
-          {!keyList.canCreate && (
-            <p class="muted">Your Vault Key is not backed up yet. Keys can be created once its backup is complete.</p>
+    <>
+      <BackupStrip overview={overview} onOpen={() => setView({ name: 'backups' })} />
+      <div class="keys-layout" data-selected={view.name === 'details'}>
+        <section class="keys-list-pane panel">
+          <header class="row between">
+            <h2>Keys</h2>
+            <button type="button" class="small" disabled={keyList === null || !keyList.canCreate} onClick={() => setView({ name: 'create' })}>
+              Create New Key
+            </button>
+          </header>
+          {keyList !== null && !keyList.canCreate && (
+            <p class="notice">Your Vault Key is not backed up yet. Keys can be created once its backup is complete.</p>
           )}
-        </>
-      )}
-    </section>
+          {error && (
+            <p class="error" role="alert">
+              {error}
+            </p>
+          )}
+          {keyList === null && error === null && <p class="muted">Loading…</p>}
+          {keyList !== null && keyList.keys.length === 0 && (
+            <div class="empty">
+              <strong>No keys yet</strong>
+              <span>Create a key to get started.</span>
+            </div>
+          )}
+          {sorted.length > 0 && (
+            <ul class="key-list">
+              {sorted.map((key) => (
+                <li key={key.createdAt}>
+                  <KeyCard
+                    keySummary={key}
+                    dateOnly
+                    selected={view.name === 'details' && view.createdAt === key.createdAt}
+                    backup={overview === null ? undefined : { text: keyBackupSummary(overview, key.createdAt), tone: keyBackupTone(overview, key.createdAt) }}
+                    onOpen={() => setView({ name: 'details', createdAt: key.createdAt })}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          {keyList !== null && keyList.unreadable > 0 && (
+            <p class="error">
+              {keyList.unreadable === 1 ? '1 stored key could not be read.' : `${keyList.unreadable} stored keys could not be read.`}
+            </p>
+          )}
+          <p class="hint">
+            Vault Key <code>{fingerprint}</code>. Locks after 5 minutes without use, and when the browser closes.
+          </p>
+        </section>
+        <div class="keys-detail-pane">
+          {selected ? (
+            <KeyDetails key={selected.createdAt} keySummary={selected} overview={overview} setState={setState} onBack={() => setView({ name: 'list' })} />
+          ) : view.name === 'details' && keyList !== null ? (
+            <section class="panel">
+              <h2>Key Details</h2>
+              <p class="error">Key not found</p>
+              <button type="button" class="secondary" onClick={() => setView({ name: 'list' })}>
+                Back
+              </button>
+            </section>
+          ) : (
+            <div class="empty">
+              <strong>Select a key</strong>
+              <span>Its public key, fingerprint, export options and backup status appear here.</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   );
 }

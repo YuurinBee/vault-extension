@@ -92,12 +92,14 @@ function CombinationsStep({
   };
 
   return (
-    <form class="card" onSubmit={submit}>
-      <h2>Recover VaultKey</h2>
-      <p class="muted">
-        Step 1 of 2. Enter the 8 Secret Combinations you saved when creating your VaultKey: 3 numbers each, from 1 to{' '}
-        {MAX_VALUE}.
-      </p>
+    <form class="panel" onSubmit={submit}>
+      <header>
+        <h2>Recover VaultKey</h2>
+        <p class="muted">
+          Step 1 of 2. Enter the 8 Secret Combinations you saved when creating your VaultKey: 3 numbers each, from 1 to{' '}
+          {MAX_VALUE}. You can paste all 24 numbers into any box at once.
+        </p>
+      </header>
       <div class="combinations">
         {ROWS.map((row) => (
           <div class="combination-row" key={row}>
@@ -174,24 +176,28 @@ function PassphraseStep({
   };
 
   return (
-    <form class="card" onSubmit={submit}>
-      <h2>Recover VaultKey</h2>
-      <p class="muted">Step 2 of 2. Enter the passphrase that protects your VaultKey.</p>
-      <label for="recover-passphrase">VaultKey passphrase</label>
-      <input
-        id="recover-passphrase"
-        type="password"
-        autocomplete="off"
-        autofocus
-        value={passphrase}
-        disabled={busy}
-        onInput={(event) => {
-          setPassphrase((event.target as HTMLInputElement).value);
-          setError(null);
-        }}
-      />
+    <form class="panel" onSubmit={submit}>
+      <header>
+        <h2>Recover VaultKey</h2>
+        <p class="muted">Step 2 of 2. Enter the passphrase that protects your VaultKey.</p>
+      </header>
+      <div class="field">
+        <label for="recover-passphrase">VaultKey passphrase</label>
+        <input
+          id="recover-passphrase"
+          type="password"
+          autocomplete="off"
+          autofocus
+          value={passphrase}
+          disabled={busy}
+          onInput={(event) => {
+            setPassphrase((event.target as HTMLInputElement).value);
+            setError(null);
+          }}
+        />
+      </div>
       <StrengthPreview passphrase={passphrase} strength={strength} />
-      {busy && <p class="muted">Looking for your VaultKey backup on the relays and Brave Sync servers…</p>}
+      {busy && <p class="muted" role="status">Looking for your VaultKey backup on the relays and Brave Sync servers…</p>}
       {error && (
         <p class="error" role="alert">
           {error}

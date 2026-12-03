@@ -99,12 +99,14 @@ export function QrScanStep({ onAccepted, onCancel }: { onAccepted: (container: s
   }, [attempt]);
 
   return (
-    <div class="card">
-      <h2>Login with QR Code</h2>
-      <p class="muted">
-        Step 1 of 2. On your phone, open your VaultKey in the Vault app, choose Show VaultKey as QR Code, then hold it up to
-        this computer’s camera.
-      </p>
+    <div class="panel">
+      <header>
+        <h2>Login with QR Code</h2>
+        <p class="muted">
+          Step 1 of 2. On your phone, open your VaultKey in the Vault app, choose Show VaultKey as QR Code, then hold it up to
+          this computer’s camera.
+        </p>
+      </header>
       {camera === 'denied' && (
         <p class="error" role="alert">
           Camera access is off, so the QR code cannot be scanned. Allow the camera for this extension in Chrome’s site
@@ -120,7 +122,9 @@ export function QrScanStep({ onAccepted, onCancel }: { onAccepted: (container: s
       {(camera === 'starting' || camera === 'scanning') && (
         // Mirrored like a selfie view so moving the phone feels natural; frames
         // are decoded unmirrored, straight from the video element.
-        <video ref={video} class="qr-preview" muted playsInline aria-label="Camera preview" />
+        <div class="qr-frame">
+          <video ref={video} class="qr-preview" muted playsInline aria-label="Camera preview" />
+        </div>
       )}
       {camera === 'starting' && <p class="muted">Starting the camera…</p>}
       {error && (

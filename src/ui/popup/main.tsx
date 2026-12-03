@@ -18,44 +18,62 @@ function PublicKeys({ fingerprint }: { fingerprint: string }) {
       if (response.ok && 'keyList' in response) setKeys([...response.keyList.keys].reverse());
     });
   }, [fingerprint]);
-  if (keys === null || keys.length === 0) return null;
+  if (keys === null) return null;
+  if (keys.length === 0) return <p class="muted small">No keys yet. Create one in Vault.</p>;
   return (
-    <ul class="popup-keys">
-      {keys.map((key) => (
-        <li key={key.createdAt}>
-          <span class="popup-key-name">{key.keyName?.trim() || String(key.createdAt)}</span>
-          {key.publicKey !== null && (
-            <button
-              type="button"
-              class="secondary"
-              aria-label={`Copy public key of ${key.keyName?.trim() || key.createdAt}`}
-              onClick={async () => {
-                await navigator.clipboard.writeText(key.publicKey!);
-                setCopied(key.createdAt);
-              }}
-            >
-              {copied === key.createdAt ? 'Copied' : 'Copy public key'}
-            </button>
-          )}
-        </li>
-      ))}
+    <ul class="pop-keys">
+      {keys.map((key) => {
+        const name = key.keyName?.trim() || String(key.createdAt);
+        return (
+          <li key={key.createdAt}>
+            <span class="pop-key-name">{name}</span>
+            {key.publicKey !== null && (
+              <button
+                type="button"
+                class="secondary small"
+                aria-label={`Copy public key of ${name}`}
+                onClick={async () => {
+                  await navigator.clipboard.writeText(key.publicKey!);
+                  setCopied(key.createdAt);
+                }}
+              >
+                {copied === key.createdAt ? 'Copied' : 'Copy public key'}
+              </button>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-const STATUS_TEXT = { 'no-vault': 'No Vault Key yet', locked: 'Locked', unlocked: 'Unlocked' } as const;
+const STATUS = {
+  'no-vault': { text: 'Not set up', tone: 'idle' },
+  locked: { text: 'Locked', tone: 'idle' },
+  unlocked: { text: 'Unlocked', tone: 'ok' },
+} as const;
+
+/** What the single main button says and does, by state. Unlocking happens in the app tab only. */
+const OPEN_LABEL = { 'no-vault': 'Set up Vault', locked: 'Unlock in Vault', unlocked: 'Open Vault' } as const;
 
 function Popup() {
   const [state, setState] = useVaultState();
   useActivityReporting(state?.status === 'unlocked');
-  if (state === null) return <p class="muted">Loading…</p>;
+  if (state === null) return <p class="pop muted">Loading…</p>;
+  const status = STATUS[state.status];
 
   return (
-    <section>
-      <p class="status" data-status={state.status}>
-        {STATUS_TEXT[state.status]}
-      </p>
-      <div class="actions">
+    <section class="pop">
+      <div class="pop-head">
+        <span class="brand">
+          ZenTen <span>Vault</span>
+        </span>
+        <span class="status" data-tone={status.tone} data-status={state.status}>
+          {status.text}
+        </span>
+      </div>
+      {state.status === 'unlocked' && <PublicKeys fingerprint={state.fingerprint} />}
+      <div class="pop-actions">
         <button
           type="button"
           onClick={async () => {
@@ -63,7 +81,7 @@ function Popup() {
             window.close();
           }}
         >
-          Open Vault
+          {OPEN_LABEL[state.status]}
         </button>
         {state.status === 'unlocked' && (
           <button
@@ -78,7 +96,6 @@ function Popup() {
           </button>
         )}
       </div>
-      {state.status === 'unlocked' && <PublicKeys fingerprint={state.fingerprint} />}
     </section>
   );
 }

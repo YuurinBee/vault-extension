@@ -12,6 +12,7 @@
     "package": "node scripts/build.mjs --zip",
     "test": "vitest run",
     "test:golden": "vitest run test/golden",
+    "screenshots": "npm run build && node scripts/screenshots.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:spike": "node scripts/build-spike.mjs",
     "test:live": "VAULT_LIVE_TESTS=1 vitest run test/live",

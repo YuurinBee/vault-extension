@@ -165,7 +165,8 @@ describe('associated keys', () => {
   it("shows the key's backup at each source, tried once it was created", async () => {
     // The targeted job queued by Create New Key could not reach any source.
     await expect.poll(() => page.getByText('Could not check (could not connect)').count()).toBe(4);
-    expect(await page.getByRole('columnheader', { name: 'Last confirmed' }).isVisible()).toBe(true);
+    // Each source row says when a copy was last confirmed.
+    expect(await page.getByText('Last confirmed: never').count()).toBe(4);
     await page.getByRole('button', { name: 'Back up now' }).click();
     // Queued again, and it fails the same way; the page follows the worker.
     await expect.poll(() => page.getByRole('button', { name: 'Back up now' }).isEnabled()).toBe(true);
@@ -215,7 +216,7 @@ describe('associated keys', () => {
   });
 
   it('lists the new key and keeps it after locking and unlocking', async () => {
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    // The list sits beside the details on a wide window, so there is nothing to go back to.
     await expect.poll(() => page.getByRole('button', { name: /^Work laptop,/ }).isVisible()).toBe(true);
     await page.getByRole('button', { name: 'Lock' }).click();
     await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);

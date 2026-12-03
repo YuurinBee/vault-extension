@@ -1,89 +1,243 @@
-/* Shared by app.html and popup.html. Colors follow the system light/dark setting. */
+/*
+ * Shared by app.html and popup.html. Design notes live in docs/design.md.
+ *
+ * The palette is the Android app's monochrome Material 3 scheme (see
+ * vault-kotlin/.../ui/theme/Color.kt). Colour is kept for meaning only:
+ * green = held / unlocked, amber = waiting, red = failed or destructive.
+ * The page follows the system light/dark setting.
+ */
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('fonts/instrument-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #1b1d21;
-  --muted: #5d6470;
-  --card: #f4f5f7;
-  --border: #d9dce1;
-  --accent: #2456c9;
-  --accent-fg: #ffffff;
-  --error: #b3261e;
-  --success: #1e7b34;
-  font-family: system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.45;
+
+  /* Surfaces and ink. */
+  --bg: #f4f4f4;
+  --surface: #ffffff;
+  --sunken: #ececec;
+  --ink: #1b1b1b;
+  --muted: #5a5a5a;
+  --line: #d9d9d9;
+  --line-strong: #8a8a8a;
+
+  /* Primary action: the Android scheme's black on white. */
+  --action: #111111;
+  --action-ink: #ffffff;
+  --focus: #1b1b1b;
+
+  /* Meaning. Each has a text colour and a soft tint, both >= 4.5:1 together. */
+  --ok: #1c6b37;
+  --ok-tint: #e3f2e8;
+  --warn: #8a5300;
+  --warn-tint: #fbefd9;
+  --bad: #ae2f34;
+  --bad-tint: #fde8e7;
+
+  --font-sans: 'Instrument Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* Type scale (1.2 ratio from a 15px body). */
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.5rem;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  font-optical-sizing: auto;
+  -webkit-text-size-adjust: 100%;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #15171a;
-    --fg: #e8eaed;
-    --muted: #a0a6b0;
-    --card: #1f2226;
-    --border: #353a40;
-    --accent: #7aa2ff;
-    --accent-fg: #0d1222;
-    --error: #f2b8b5;
-    --success: #8fd19e;
+    --bg: #111111;
+    --surface: #1b1b1b;
+    --sunken: #242424;
+    --ink: #ececec;
+    --muted: #a6a6a6;
+    --line: #333333;
+    --line-strong: #6e6e6e;
+    --action: #ececec;
+    --action-ink: #111111;
+    --focus: #ececec;
+    --ok: #7fd39a;
+    --ok-tint: #17301f;
+    --warn: #e8b650;
+    --warn-tint: #33280f;
+    --bad: #ffb3b1;
+    --bad-tint: #3b1a1b;
   }
 }
-body { margin: 0; background: var(--bg); color: var(--fg); }
-body.app { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem; }
-body.popup { width: 16rem; padding: 0.75rem; }
-h1 { font-size: 1.25rem; margin: 0 0 1rem; }
-h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
-.card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; display: grid; gap: 0.5rem; }
-.muted { color: var(--muted); margin: 0; }
-.error { color: var(--error); margin: 0; }
-code { font-size: 0.85em; overflow-wrap: anywhere; }
-label { font-weight: 600; }
-input { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); }
-button { font: inherit; padding: 0.5rem 1rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--accent-fg); cursor: pointer; justify-self: start; }
-button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--border); }
-button:disabled { opacity: 0.6; cursor: default; }
-.status { font-weight: 600; margin: 0 0 0.5rem; }
-.actions { display: flex; gap: 0.5rem; }
-textarea { font: 0.85rem ui-monospace, monospace; padding: 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); resize: vertical; }
-.strength { display: grid; gap: 0.25rem; }
-.strength meter { width: 100%; }
-.requirements { list-style: none; margin: 0; padding: 0; }
-.requirements .met { color: var(--fg); }
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+/* Chrome gives extension pages its own body font; set ours explicitly. */
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: var(--text-base); }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h2 { font-size: var(--text-xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; }
+h3 { font-size: var(--text-base); font-weight: 600; }
+p { max-width: 62ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.875em; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+
+/* Keyboard focus is always visible and never relies on colour alone. */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.muted { color: var(--muted); }
+.small { font-size: var(--text-sm); }
+.stack { display: grid; gap: 1rem; align-content: start; }
+.stack-sm { display: grid; gap: 0.5rem; align-content: start; }
+.row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.row.between { justify-content: space-between; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- App shell ---------- */
+body.app { min-height: 100vh; }
+.topbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+.topbar-inner { max-width: 64rem; margin: 0 auto; padding: 0.75rem 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.brand { font-weight: 600; letter-spacing: -0.01em; font-size: var(--text-lg); }
+.brand span { color: var(--muted); font-weight: 400; }
+.topbar-end { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end; }
+.topbar-fingerprint { color: var(--muted); font-size: var(--text-sm); }
+.page { max-width: 64rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+.page.narrow { max-width: 30rem; }
+.page.medium { max-width: 42rem; }
+/* Single-purpose screens inside the wide page (forms, the backup screen). */
+.col { max-width: 40rem; }
+
+/* ---------- Panels ---------- */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.5rem; display: grid; gap: 1rem; align-content: start; }
+.panel > header { display: grid; gap: 0.25rem; }
+.panel > header.row { display: flex; align-items: center; }
+.panel-inset { background: var(--sunken); border-radius: var(--radius-sm); padding: 1rem; display: grid; gap: 0.75rem; }
+.divided > * + * { border-top: 1px solid var(--line); padding-top: 1rem; }
+
+/* ---------- Buttons ---------- */
+button { font: inherit; font-weight: 500; padding: 0.55rem 1rem; min-height: 2.5rem; border: 1px solid var(--action); border-radius: var(--radius-sm); background: var(--action); color: var(--action-ink); cursor: pointer; justify-self: start; touch-action: manipulation; }
+button:hover:not(:disabled) { filter: brightness(1.15); }
+button.secondary { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+button.secondary:hover:not(:disabled) { background: var(--sunken); filter: none; }
+button.small { min-height: 2rem; padding: 0.25rem 0.65rem; font-size: var(--text-sm); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+/* ---------- Fields ---------- */
+label { font-weight: 500; }
+input, textarea { font: inherit; width: 100%; padding: 0.55rem 0.7rem; min-height: 2.5rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
+textarea { font-family: var(--font-mono); font-size: 0.8125rem; resize: vertical; line-height: 1.45; }
+input[aria-invalid='true'] { border-color: var(--bad); border-width: 2px; }
+.hint { color: var(--muted); font-size: var(--text-sm); }
+.field { display: grid; gap: 0.35rem; }
+
+/* ---------- Messages ---------- */
+.error { color: var(--bad); background: var(--bad-tint); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; max-width: none; }
+.success { color: var(--ok); background: var(--ok-tint); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; max-width: none; }
+.notice { color: var(--warn); background: var(--warn-tint); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; max-width: none; }
+
+/* ---------- Status: a dot plus words, never colour alone ---------- */
+.status { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--text-sm); font-weight: 500; }
+.status::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); flex: none; transition: background-color 0.2s; }
+.status[data-tone='ok']::before { background: var(--ok); }
+.status[data-tone='ok'] { color: var(--ok); }
+.status[data-tone='warn']::before { background: var(--warn); }
+.status[data-tone='warn'] { color: var(--warn); }
+.status[data-tone='bad']::before { background: var(--bad); }
+.status[data-tone='bad'] { color: var(--bad); }
+.status[data-tone='idle'] { color: var(--muted); }
+
+/* ---------- Setup: choices ---------- */
+.choice-list { display: grid; gap: 0.75rem; }
+button.choice { width: 100%; justify-self: stretch; text-align: left; display: grid; gap: 0.15rem; padding: 0.9rem 1rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); }
+button.choice:hover:not(:disabled) { background: var(--sunken); filter: none; }
+button.choice .choice-title { font-weight: 600; }
+button.choice .choice-hint { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
+
+/* ---------- Passphrase strength ---------- */
+.strength { display: grid; gap: 0.35rem; }
+.strength meter { width: 100%; height: 0.6rem; }
+.requirements { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; font-size: var(--text-sm); }
+.requirements .met { color: var(--ok); }
 .requirements .unmet { color: var(--muted); }
-.choices { display: grid; gap: 0.25rem; }
-.choices button { margin-top: 0.5rem; }
-/* Recover VaultKey: 8 rows of 3 numbers, like the written-down combinations. */
-.combinations { display: grid; gap: 0.4rem; }
-.combination-row { display: grid; grid-template-columns: 2rem repeat(3, 5.5rem); gap: 0.5rem; align-items: center; }
-.combination-label { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-.combination-row input { text-align: center; font-variant-numeric: tabular-nums; }
-input[aria-invalid="true"] { border-color: var(--error); }
-/* Login with QR Code: the live camera view, mirrored like a selfie view. */
-.qr-preview { width: 100%; max-width: 32rem; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; transform: scaleX(-1); }
-/* Associated keys: Android's KeyCard (name, creation ID in groups of four, date). */
-h3 { font-size: 1rem; margin: 0.5rem 0 0; }
-.title-row { display: flex; justify-content: space-between; align-items: center; }
+
+/* ---------- Recover VaultKey: 8 rows of 3, like the written-down combinations ---------- */
+.combinations { display: grid; gap: 0.5rem; }
+.combination-row { display: grid; grid-template-columns: 1.75rem repeat(3, minmax(0, 1fr)); gap: 0.5rem; align-items: center; max-width: 24rem; }
+.combination-label { color: var(--muted); text-align: right; font-family: var(--font-mono); font-size: var(--text-sm); }
+.combination-row input { text-align: center; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* ---------- Login with QR Code ---------- */
+.qr-frame { position: relative; border-radius: var(--radius-sm); overflow: hidden; background: #000; aspect-ratio: 16 / 9; width: 100%; max-width: 32rem; }
+/* Mirrored like a selfie view; frames are decoded unmirrored. */
+.qr-preview { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.qr-frame::after { content: ''; position: absolute; inset: 18% 30%; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 12px; pointer-events: none; }
+
+/* ---------- Keys: list and details ---------- */
+.keys-layout { display: grid; gap: 1.5rem; align-items: start; }
+@media (min-width: 56rem) {
+  .keys-layout { grid-template-columns: 22rem minmax(0, 1fr); }
+  .only-narrow { display: none !important; }
+}
+/* Below 56rem one pane shows at a time: the details replace the list. */
+@media (max-width: 55.99rem) {
+  .keys-layout[data-selected='true'] .keys-list-pane { display: none; }
+  .keys-layout[data-selected='false'] .keys-detail-pane { display: none; }
+}
+.backup-strip { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 0.85rem 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 1.5rem; }
+.backup-strip > div { display: grid; gap: 0.15rem; }
 .key-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
-.key-card { display: grid; gap: 0.25rem; width: 100%; text-align: left; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--fg); }
-button.key-card { cursor: pointer; }
-.key-name { font-size: 1.15rem; min-height: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.key-id { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; word-spacing: 0.3em; }
-.key-date { text-align: right; font-size: 0.85rem; }
-.copyable { display: flex; gap: 0.5rem; align-items: flex-start; }
-.copyable code { flex: 1; overflow-wrap: anywhere; }
-/* Key export: the passphrase step and QR code inside the details card. */
-.card.inset { background: var(--bg); }
-.success { color: var(--success); margin: 0; }
-.key-qr { width: 100%; max-width: 22rem; justify-self: center; }
-/* Popup: copy a key's public key. */
-.popup-keys { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
-.popup-keys li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-.popup-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.popup-keys button { padding: 0.25rem 0.5rem; font-size: 0.85rem; }
-/* Backups: the summary on the key list, and per-source tables. */
-.backup-summary { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.key-backup { font-size: 0.85rem; }
-.backup-status { display: grid; gap: 0.5rem; }
-table.sources { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
-table.sources th, table.sources td { text-align: left; padding: 0.35rem 0.5rem 0.35rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
-table.sources thead th { color: var(--muted); font-weight: 600; }
-table.sources tbody th { font-weight: 600; }
+.key-card { display: grid; gap: 0.2rem; width: 100%; text-align: left; padding: 0.85rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-weight: 400; }
+button.key-card { justify-self: stretch; }
+button.key-card:hover:not(:disabled) { background: var(--sunken); filter: none; }
+button.key-card[aria-current='true'] { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+.key-name { font-weight: 600; min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The creation ID is the one loud element: big, monospaced, in groups of four. */
+.key-id { font-family: var(--font-mono); font-size: 1.375rem; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; word-spacing: 0.25em; }
+.key-meta { color: var(--muted); font-size: var(--text-sm); }
+.key-card.large { background: transparent; border: 0; padding: 0; }
+.key-card.large .key-id { font-size: clamp(1.3rem, 7.5vw, 2rem); }
+
+.detail-section { display: grid; gap: 0.4rem; }
+.copyable { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: start; background: var(--sunken); border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; }
+.copyable code { line-height: 1.5; }
+.key-qr { width: 100%; max-width: 22rem; justify-self: center; border-radius: var(--radius-sm); }
+.empty { display: grid; gap: 0.35rem; padding: 2rem 1rem; text-align: center; justify-items: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); }
+.empty strong { color: var(--ink); font-weight: 600; }
+
+/* ---------- Backups: stacked rows, one per source ---------- */
+.sources { list-style: none; margin: 0; padding: 0; display: grid; }
+.source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 1rem; padding: 0.65rem 0; border-top: 1px solid var(--line); }
+.source:first-child { border-top: 0; }
+.source-name { font-weight: 500; }
+.source-kind { color: var(--muted); font-weight: 400; font-size: var(--text-sm); }
+.source-when { grid-column: 1 / -1; color: var(--muted); font-size: var(--text-sm); }
+
+/* ---------- Popup ---------- */
+body.popup { width: 20rem; }
+.pop { display: grid; gap: 0.9rem; padding: 1rem; }
+.pop-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.pop-head .brand { font-size: var(--text-base); }
+.pop-keys { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--line); }
+.pop-keys li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.pop-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.pop-key-name .key-meta { display: block; font-family: var(--font-mono); font-weight: 400; }
+.pop-actions { display: flex; gap: 0.5rem; }
+.pop-actions button { flex: 1; justify-self: stretch; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

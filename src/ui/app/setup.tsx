@@ -33,12 +33,15 @@ function KeyStep({ onAccepted, onCancel }: { onAccepted: (container: string) => 
   };
 
   return (
-    <form class="card" onSubmit={submit}>
-      <h2>Paste VaultKey</h2>
-      <p class="muted">
-        Step 1 of 2. In the Vault app on your phone, copy your Vault Key, then paste it here. It stays encrypted: the
-        passphrase comes next.
-      </p>
+    <form class="panel" onSubmit={submit}>
+      <header>
+        <h2>Paste VaultKey</h2>
+        <p class="muted">
+          Step 1 of 2. In the Vault app on your phone, copy your Vault Key, then paste it here. It stays encrypted: the
+          passphrase comes next.
+        </p>
+      </header>
+      <div class="field">
       <label for="vault-key-text">Vault Key</label>
       <textarea
         id="vault-key-text"
@@ -55,7 +58,8 @@ function KeyStep({ onAccepted, onCancel }: { onAccepted: (container: string) => 
           void clearClipboard().then((cleared) => setClipboardNotice(!cleared));
         }}
       />
-      {clipboardNotice && <p class="muted">Vault could not clear the clipboard. Clear it yourself when you are done.</p>}
+      </div>
+      {clipboardNotice && <p class="notice">Vault could not clear the clipboard. Clear it yourself when you are done.</p>}
       {error && (
         <p class="error" role="alert">
           {error}
@@ -112,22 +116,26 @@ function PassphraseStep({
   };
 
   return (
-    <form class="card" onSubmit={submit}>
-      <h2>{title}</h2>
-      <p class="muted">Step 2 of 2. Enter the passphrase that protects your Vault Key.</p>
-      <label for="setup-passphrase">Vault Key passphrase</label>
-      <input
-        id="setup-passphrase"
-        type="password"
-        autocomplete="off"
-        autofocus
-        value={passphrase}
-        disabled={busy}
-        onInput={(event) => {
-          setPassphrase((event.target as HTMLInputElement).value);
-          setError(null);
-        }}
-      />
+    <form class="panel" onSubmit={submit}>
+      <header>
+        <h2>{title}</h2>
+        <p class="muted">Step 2 of 2. Enter the passphrase that protects your Vault Key.</p>
+      </header>
+      <div class="field">
+        <label for="setup-passphrase">Vault Key passphrase</label>
+        <input
+          id="setup-passphrase"
+          type="password"
+          autocomplete="off"
+          autofocus
+          value={passphrase}
+          disabled={busy}
+          onInput={(event) => {
+            setPassphrase((event.target as HTMLInputElement).value);
+            setError(null);
+          }}
+        />
+      </div>
       <StrengthPreview passphrase={passphrase} strength={strength} />
       {error && (
         <p class="error" role="alert">
@@ -164,22 +172,24 @@ function LoginWithQrCode({ onCancel, onDone }: { onCancel: () => void; onDone: (
 
 function GetStarted({ onChoose }: { onChoose: (flow: 'qr' | 'paste' | 'recover') => void }) {
   return (
-    <div class="card">
-      <h2>Get started</h2>
-      <p class="muted">Bring the Vault Key from the Vault app on your phone to this browser.</p>
-      <div class="choices">
-        <button type="button" onClick={() => onChoose('qr')}>
-          Login with QR Code
+    <div class="panel">
+      <header>
+        <h2>Get started</h2>
+        <p class="muted">Bring the Vault Key from the Vault app on your phone to this browser.</p>
+      </header>
+      <div class="choice-list">
+        <button type="button" class="choice" onClick={() => onChoose('qr')}>
+          <span class="choice-title">Login with QR Code</span>
+          <span class="choice-hint">Scan the VaultKey QR code that the Vault app shows, with this computer’s camera.</span>
         </button>
-        <p class="muted">Scan the VaultKey QR code that the Vault app shows, with this computer’s camera.</p>
-        <button type="button" onClick={() => onChoose('paste')}>
-          Paste VaultKey
+        <button type="button" class="choice" onClick={() => onChoose('paste')}>
+          <span class="choice-title">Paste VaultKey</span>
+          <span class="choice-hint">Copy your Vault Key in the Vault app and paste it here.</span>
         </button>
-        <p class="muted">Copy your Vault Key in the Vault app and paste it here.</p>
-        <button type="button" onClick={() => onChoose('recover')}>
-          Recover VaultKey
+        <button type="button" class="choice" onClick={() => onChoose('recover')}>
+          <span class="choice-title">Recover VaultKey</span>
+          <span class="choice-hint">Restore it from its backup with your 8 Secret Combinations.</span>
         </button>
-        <p class="muted">Restore it from its backup with your 8 Secret Combinations.</p>
       </div>
     </div>
   );

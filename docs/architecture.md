@@ -17,7 +17,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 
 | Path | Role |
 | --- | --- |
-| `extension/` | Static files copied as-is: `manifest.json`, `app.html`, `popup.html`, `offscreen.html`, `styles.css` |
+| `extension/` | Static files copied as-is: `manifest.json`, `app.html`, `popup.html`, `offscreen.html`, `styles.css` (the one shared stylesheet, see [Design](design.md)), and `fonts/` (two bundled OFL variable fonts and their licences; the build copies the folder recursively) |
 | `src/background/service-worker.ts` | Wires the session and the backup runner to Chrome: message handling, the idle and backup alarms, browser startup |
 | `src/session/session.ts` | `SessionManager`: unlock, lock, idle lock. Plain logic with injected storage, clock and alarm, so it is unit tested in Node |
 | `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests), the stored Vault Key record, and the Vault Key and associated-key backup statuses |
