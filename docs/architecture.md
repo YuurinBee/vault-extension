@@ -24,6 +24,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/messages.ts` | Request, response and broadcast types between pages and the worker, and request validation |
 | `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
+| `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`) |
 | `src/ui/app/setup.tsx` | The setup screen shown when there is no Vault Key |
 | `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
@@ -31,7 +32,8 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 
 ## Manifest
 
-- Permissions: `storage` and `alarms` only. Others from the plan (`offscreen`, `clipboardWrite`, host permissions) are added with the features that need them.
+- Permissions: `storage` and `alarms`. Others from the plan (`offscreen`, `clipboardWrite`, litesync host permissions) are added with the features that need them.
+- Host permissions: `https://www.google.com/generate_204` and `https://www.cloudflare.com/`, the clock check's time sources. Without them the worker cannot read the `Date` header, the check would see every source fail and let backups through as `time-unverifiable`, so `test/manifest.test.ts` fails if either is missing.
 - The toolbar button opens the popup; the popup opens the app tab with `chrome.tabs.create`, which needs no `tabs` permission.
 - Content Security Policy for extension pages: `script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
 - No content scripts, no `web_accessible_resources`, no `externally_connectable`. Only the extension's own pages can message the worker, and the worker checks the sender anyway.
@@ -59,6 +61,21 @@ The service worker owns the session. Its rules come from the plan ("Session and 
 - **Serialization:** inside one worker instance, state changes run one at a time, so an idle lock cannot interleave with an unlock that is still decrypting.
 
 The page keeps the passphrase only for the unlock call and clears the field whatever the outcome. JavaScript strings cannot be zeroed, so the passphrase in the request and in session storage is released to the garbage collector rather than wiped. This is an inherent limit of the platform.
+
+## Clock and network check
+
+`checkRemoteReadiness` (`src/backup/remote-readiness.ts`) follows Android's `RemoteOperationPrecondition` (`ui/availability/AppAccessGuard.kt` in `vault-kotlin`) and the way setup and background backups act on it:
+
+| Result | When | Remote work |
+| --- | --- | --- |
+| `no-internet` | `navigator.onLine` is false | Blocked |
+| `device-time-incorrect` | The clock differs from the server time by more than 2 minutes | Blocked |
+| `time-unverifiable` | No time source answered with a valid `Date` | Allowed: an outage is not evidence of a wrong clock |
+| `ready` | Otherwise | Allowed |
+
+The server time is the `Date` header of an uncached `HEAD` to `https://www.google.com/generate_204`, then `https://www.cloudflare.com/`, each with a 10 s limit, plus half the round trip. Android asks `https://cloudflare.com`, which redirects to `www.cloudflare.com`; asking that host directly reads the same server and needs one host permission instead of two. Redirects are refused, so the read stays on a permitted host.
+
+`navigator.onLine` is weaker than Android's "validated internet": `true` only means a network is attached. When it is `true` and no source answers, the result is `time-unverifiable`, the same outcome Android gives for a working network whose time sources are down.
 
 ## Setup: Paste VaultKey
 

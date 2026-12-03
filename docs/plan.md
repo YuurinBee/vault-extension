@@ -37,7 +37,8 @@ Every row was decided in the planning session. Record a change to any of them he
 | Local storage | Passphrase-encrypted OpenSSH containers in `chrome.storage.local` | Same model as Android, without the Keystore wrap |
 | Key export | Copy to clipboard (cleared after 60 s), show as QR code, show public key and fingerprint | No file download |
 | Pasted key on the clipboard | Cleared after a paste when the browser allows it; a failed clear shows a notice instead of blocking | Android refuses to continue when it cannot clear. The pasted text is the encrypted key, never plaintext. Decided 2026-12-02 |
-| Clock and network check | Before backup writes only | Viewing and exporting stored keys works offline |
+| Clock and network check | Before backup writes only | Viewing and exporting stored keys works offline. Same outcomes as Android's `RemoteOperationPrecondition`: offline or a clock more than 2 minutes off blocks; an unreachable time source does not (clarified 2026-12-03) |
+| Record compatibility without Android vectors | Mirror values from the Android sources and tests, read our output with our Android-compatible readers, then pass a real Android round trip before writing for users | Android has no golden vectors for backup records, and `vault-kotlin` is not changed from this repository. `AGENTS.md` reworded to match. Decided 2026-12-03 |
 | Passphrase policy | Same length and zxcvbn floors as Android (D9), measured with Dropbox `zxcvbn` 4.4.2 | Applies to Paste and Recover. Changed 2026-12-02 from `zxcvbn-ts`: Android's zxcvbn4j ports 4.4.2, and `zxcvbn-ts` changed the dictionaries and scoring, so a passphrase Android accepted could be refused when the same Vault Key is pasted. Costs about 800 KB per bundle (app page and worker) instead of about 400 KB |
 | Work factor | Fixed at 128 for new keys; accept 128–8192 on parse (D12) | No Settings menu |
 | Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
@@ -95,7 +96,7 @@ flowchart TD
 | `chrome.storage.session` | Holds the passphrase while unlocked. Memory only, cleared on browser exit, restricted to trusted extension contexts. Survives the service worker restarting. |
 | `chrome.storage.local` | One record per key (`keys_<createdAt>`), the Vault Key container, backup status, pending writes. Same rule as Android: no passphrases, mnemonics, tokens or decrypted material. |
 | Offscreen document | Writes the clipboard and clears it after 60 s via `chrome.alarms`, even if the app tab is closed. |
-| Clock and network check | `fetch` `HEAD` to `https://www.google.com/generate_204`, then `https://cloudflare.com`; reads `Date` with half-RTT correction; blocks signing when skew exceeds 2 minutes. Requires host permissions for both. |
+| Clock and network check | `fetch` `HEAD` to `https://www.google.com/generate_204`, then `https://www.cloudflare.com/` (Android asks `https://cloudflare.com`, which redirects there); reads `Date` with half-RTT correction; blocks signing when skew exceeds 2 minutes or the browser is offline. If no source answers, the time is unverifiable and work goes ahead, as on Android. Requires host permissions for both. |
 
 ### Session and lock rules
 
@@ -107,7 +108,7 @@ flowchart TD
 
 ### Manifest permissions
 
-`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission. Each permission is added with the feature that needs it: the M1 manifest (`extension/manifest.json`) has only `storage` and `alarms`.
+`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission. Each permission is added with the feature that needs it: the manifest (`extension/manifest.json`) has `storage`, `alarms` and, since 2026-12-03, host permissions for the two time-source URLs.
 
 ## 5. Code reuse
 
@@ -192,6 +193,11 @@ No dates yet. Each milestone ends with its gate.
     - [ ] Login with QR Code.
     - [x] Passphrase policy and strength preview (2026-12-02).
     - [ ] Vault Key backup with quorum and clock check, including for a Vault Key pasted before the writer existed.
+        - [x] Clock and network check (2026-12-03): `src/backup/remote-readiness.ts` and the time-source host permissions. Not called yet; the backup writer will run it before every write.
+        - [ ] Nostr Vault Key record writer.
+        - [ ] Brave Sync Vault Key record writer.
+        - [ ] Quorum, pending state and retry. Read each server's copy first and write only when it is missing or differs, so the extension never replaces a good Android copy.
+        - [ ] Real Android round trip (`AGENTS.md`): Android restores a Vault Key backup the extension wrote.
     - [x] Keep `brave-sync-ts`'s Node-only DNS fallback out of the worker (2026-12-03, [backup spike](backup-spike.md#still-open)). Fixed upstream in PR #12, released as `v1.0.5`: the Node.js tier moved to its own module, which the package's `browser` field swaps for a stub, so an esbuild browser bundle of the Brave reader has no dynamic imports left. The extension is pinned to `v1.0.5`; unit, live and browser tests pass against it. `npm run build` also fails if `service-worker.js` ever contains a dynamic `import()`, which MV3 workers reject.
     - Gate: a Vault set up on Android opens in the extension by all three paths.
 4. **M3 – Keys**

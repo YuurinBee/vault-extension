@@ -6,7 +6,7 @@
 npm install
 npm test              # everything
 npm run test:golden   # only the Android golden-vector gate
-npm run test:live     # opt-in, read-only checks against the production relays and litesync servers (needs network)
+npm run test:live     # opt-in, read-only checks against the production relays, litesync servers and clock-check time sources (needs network)
 npm run test:e2e      # builds the extension and drives it in Chromium (see "Extension in a browser")
 npm run typecheck
 ```
@@ -71,6 +71,15 @@ npm run typecheck
 | `test/session/session.test.ts` | Session rules over in-memory storage and a fake clock: locked at start; unlock stores the passphrase in session storage only and arms the alarm; wrong, empty and out-of-band work factors refused; a key whose fingerprint differs from the record refused; invalid records read as no vault; unexpected errors propagate; lock wipes the whole session area and the alarm; idle lock exactly at 5 minutes, enforced by `getState` before any alarm; activity moves the deadline but cannot revive an expired session; an early alarm re-arms for the moved deadline; a new manager over the same storage (a worker restart) is still unlocked without the passphrase; browser startup locks; a lock queued behind an unlock sees it finish. Also opens the golden Android key with real bcrypt |
 | `test/storage/vault-key-record.test.ts` | Stored Vault Key record validation: round trip, unknown fields dropped, wrong version, empty container and non-`SHA256:` fingerprint rejected on read and on write |
 | `test/messages.test.ts` | Worker request validation: known requests accepted, extra fields dropped, malformed ones rejected |
+| `test/manifest.test.ts` | Host permissions cover every clock-check time source (a missing one would silently turn the check off), and name hosts only: no `<all_urls>` and no wildcard host or scheme |
+
+## Clock and network check
+
+| Test file | What it proves |
+| --- | --- |
+| `test/backup/remote-readiness.test.ts` | Android's `RemoteOperationPrecondition` outcomes over a scripted fetch and clock: offline reports `no-internet` without any request; exactly 2 minutes off either way is ready, 1 ms more is not; half the round trip is added to the server time; a network error, missing `Date` or unparseable `Date` falls through to the second source; no answer is `time-unverifiable`, which does not block; requests are uncached `HEAD`s that refuse redirects and carry a timeout; only RFC 1123 GMT dates are accepted |
+| `test/live/time-sources.test.ts` | Opt-in (`npm run test:live`). Both sources answer that `HEAD` with a valid `Date` and no redirect, and this machine reads as ready |
+| `test/e2e/time-sources.test.ts` | Opt-in (`VAULT_LIVE_TESTS=1 npm run test:e2e`). The built extension's service worker can read both sources' `Date` headers. Checked by hand (2026-12-03) to fail when the host permissions are removed |
 
 ## Onboarding
 

@@ -7,6 +7,7 @@
   "background": { "service_worker": "service-worker.js", "type": "module" },
   "action": { "default_title": "ZenTen Vault", "default_popup": "popup.html" },
   "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://www.google.com/generate_204", "https://www.cloudflare.com/"],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   }
