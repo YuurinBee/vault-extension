@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M4 (backups), built 2026-12-03 and waiting for hands-on testing. M4 adds the associated-key consolidation engine (automatic restore, per-source status, pending writes), wires the Vault Key and key backup runs into the worker, and shows backup status per key and source with a manual retry. The gates of M1–M4 now wait only for the hands-on checks, done together: M1's manual check, the Android round trip (both record kinds, both directions), a real webcam, Recover against a real backup, and M4's interoperability and failure cases against the real servers. M0 closed on 2026-11-30.
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M5 (hardening and pilot). M4 (backups) was built 2026-12-03 and the hands-on checks of M1–M4 passed the same day. M4 adds the associated-key consolidation engine (automatic restore, per-source status, pending writes), wires the Vault Key and key backup runs into the worker, and shows backup status per key and source with a manual retry. The gates of M1–M4 are met: M1's manual check, the Android round trip (both record kinds, both directions), a real webcam, Recover against a real backup, and M4's interoperability and failure cases against the real servers. M0 closed on 2026-11-30.
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -197,7 +197,7 @@ No dates yet. Each milestone ends with its gate.
 2. **M1 – Extension shell**
     - [x] MV3 + Preact scaffold, build and sideload packaging (2026-11-30): `npm run build` and `npm run package`; see [architecture](architecture.md).
     - [x] Storage layer, session, idle lock, unlock screen and popup (2026-11-30).
-    - [ ] Manual check of the gate in Chrome or Brave. Set up the golden test key with Paste VaultKey ([architecture](architecture.md#setup-paste-vaultkey)); the devtools snippet it replaced is no longer needed.
+    - [x] Manual check of the gate in Chrome or Brave (2026-12-03, passed). Set up the golden test key with Paste VaultKey ([architecture](architecture.md#setup-paste-vaultkey)); the devtools snippet it replaced is no longer needed.
     - Gate: locks and unlocks correctly across browser restarts and service-worker restarts. **Met in automated tests on 2026-11-30** (`test/e2e/session.test.ts`, Playwright Chromium 1255, headless).
 3. **M2 – Onboarding**
     - [x] Paste VaultKey (2026-12-02): two-step setup screen, key checked before the passphrase, the worker re-checks everything, stores the container and starts an unlocked session. Not yet backed up remotely: Android backs up during setup, and the extension will once the backup writer lands (below).
@@ -210,7 +210,7 @@ No dates yet. Each milestone ends with its gate.
         - [x] Brave Sync Vault Key record writer (2026-12-03): `src/backup/brave-vault-key-writer.ts`, committing through `brave-sync-ts`'s `pushPassword`. Per endpoint: list, write only if the chain proves it holds no Vault Key record, then list again. A chain with no Nigori gets one first, as on Android. Tested against a fake litesync server, with the committed bytes decrypted and parsed by Android's crypto and field numbers mirrored in the tests; nothing has been written to a real server yet, and nothing calls it until the quorum step.
         - [x] Quorum run and saved status (2026-12-03): `src/backup/vault-key-backup.ts` runs the clock check, then all four sources in Android's order, and reports quorum (a relay and a Brave server); `src/storage/vault-key-backup-status.ts` saves per-source results by fingerprint and decides when a run is due (pending sources, no quorum, or an hour since the last run). Each source is checked first and written only when it proves it holds no Vault Key record, as on Android, so the extension never replaces Android's copy. Tested over fakes only; not called yet.
         - [x] Wire the runs into the worker (2026-12-03, in M4): after every setup method, on unlock (which covers a key pasted before the backup existed), and retried by alarm until quorum; one run at a time; the Backups screen shows each source and Back up now. Wired before the round trip (see Decisions).
-        - [ ] Real Android round trip (`AGENTS.md`): Android restores a Vault Key backup the extension wrote.
+        - [x] Real Android round trip, passed by hand 2026-12-03 (`AGENTS.md`): Android restores a Vault Key backup the extension wrote.
     - [x] Keep `brave-sync-ts`'s Node-only DNS fallback out of the worker (2026-12-03, [backup spike](backup-spike.md#still-open)). Fixed upstream in PR #12, released as `v1.0.5`: the Node.js tier moved to its own module, which the package's `browser` field swaps for a stub, so an esbuild browser bundle of the Brave reader has no dynamic imports left. The extension is pinned to `v1.0.5`; unit, live and browser tests pass against it. `npm run build` also fails if `service-worker.js` ever contains a dynamic `import()`, which MV3 workers reject.
     - Gate: a Vault set up on Android opens in the extension by all three paths.
 4. **M3 – Keys**
@@ -219,7 +219,7 @@ No dates yet. Each milestone ends with its gate.
     - [x] Clipboard and QR export (2026-12-03): Android's export text, gated by the key's own passphrase; the worker copies through an offscreen document and clears after 60 s by alarm; the QR code (error correction M, 4-module quiet zone) is drawn in the page and decodes back to the text. Checked in automated browser tests, the clear included.
     - [x] Android's mandatory local backup after creating a key (2026-12-03): Export Key, then Confirm Backup with the saved copy pasted back; the app shows nothing else until it is done, across reloads.
     - [x] Popup: copy a key's public key (2026-12-03).
-    - [ ] Gate check. The writers exist since M4; waits for the hands-on Android checks.
+    - [x] Gate check, passed by hand 2026-12-03.
     - Gate: a key created in the extension restores on Android, and the reverse.
 5. **M4 – Backups** (built 2026-12-03; [architecture](architecture.md#backups))
     - [x] Associated-key records (2026-12-03): kind 37802 events signed and self-encrypted by the Vault Key's own identity, label tag before the `d` tag (`buildAssociatedKeyEvent`); Brave entries at `https://<id>.zenten/` with username `<id>` and a `label:<name>` note. Mirrored from `BackupService` and `BraveSyncBackupService` and read back by the Android-compatible readers; the Brave entity is checked field by field the Android way.
@@ -227,7 +227,7 @@ No dates yet. Each milestone ends with its gate.
     - [x] Status and pending retry (2026-12-03): per key and source in `chrome.storage.local` (`keyBackup`), Android's states and coarse error categories, never error text; due after an hour or while a write is pending.
     - [x] Runner (2026-12-03): `src/backup/backup-runner.ts` queues the Vault Key and key jobs, runs one at a time, retries with backoff by alarm, and resumes after the worker stops (see Decisions for triggers and retries).
     - [x] UI (2026-12-03): a summary on the key list, a Backups screen (Vault Key and keys per source, Back up now), and each key's status per source in its details, with Back up now for that key.
-    - [ ] Gate check, by hand: end-to-end interoperability with both relays and both litesync servers (a key created in the extension restores on Android and the reverse; the Vault Key backup restores on Android); failure and offline cases behave like Android.
+    - [x] Gate check, by hand (passed 2026-12-03): end-to-end interoperability with both relays and both litesync servers (a key created in the extension restores on Android and the reverse; the Vault Key backup restores on Android); failure and offline cases behave like Android.
     - Gate: end-to-end interoperability with both relays and both litesync servers; failure and offline cases behave like Android.
 6. **M5 – Hardening and pilot**
     - Security review of the extension, dependency audit, client pilot build (sideloaded).
