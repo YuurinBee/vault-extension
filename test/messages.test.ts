@@ -7,6 +7,9 @@ describe('parseRequest', () => {
     { type: 'lock' },
     { type: 'activity' },
     { type: 'list-keys' },
+    { type: 'get-backup-status' },
+    { type: 'run-backup', scope: 'all' },
+    { type: 'run-backup', scope: 'key', createdAt: 1_764_000_000_000_001 },
     { type: 'create-key', keyName: 'Work key', passphrase: 'p' },
     { type: 'unlock', passphrase: 'p' },
     { type: 'import-vault-key', keyText: 'k', passphrase: 'p' },
@@ -36,6 +39,11 @@ describe('parseRequest', () => {
     { type: 'create-key', passphrase: 'p' },
     { type: 'create-key', keyName: 'Work key' },
     { type: 'create-key', keyName: 7, passphrase: 'p' },
+    { type: 'run-backup' },
+    { type: 'run-backup', scope: 'vault-key' },
+    { type: 'run-backup', scope: 'key' },
+    { type: 'run-backup', scope: 'key', createdAt: -1 },
+    { type: 'run-backup', scope: 'key', createdAt: '1764000000000001' },
   ])(
     'rejects %o',
     (message) => {

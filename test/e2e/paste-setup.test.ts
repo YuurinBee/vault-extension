@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { decodeOpenSSHPem } from 'meltify-ts';
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { extensionArgs } from './offline-args.js';
 import { SESSION_STORAGE_KEY } from '../../src/session/session.js';
 import { VAULT_KEY_STORAGE_KEY } from '../../src/storage/vault-key-record.js';
 import { cryptoVectors, ENCRYPTED_FIXTURE_PASSPHRASE } from '../golden/vectors.js';
@@ -47,7 +48,7 @@ beforeAll(async () => {
   context = await chromium.launchPersistentContext(profileDir, {
     channel: 'chromium',
     headless: true,
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: extensionArgs(extensionDir),
   });
   page = await context.newPage();
   await page.goto(new URL('app.html', (await serviceWorker()).url()).toString());

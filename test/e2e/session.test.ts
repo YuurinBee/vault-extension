@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { extensionArgs } from './offline-args.js';
 import type { Request, Response, VaultState } from '../../src/messages.js';
 import { IDLE_LOCK_MS, SESSION_STORAGE_KEY } from '../../src/session/session.js';
 import { VAULT_KEY_STORAGE_KEY, type VaultKeyRecord } from '../../src/storage/vault-key-record.js';
@@ -34,7 +35,7 @@ async function launch(): Promise<BrowserContext> {
     // load extensions.
     channel: 'chromium',
     headless: true,
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: extensionArgs(extensionDir),
   });
 }
 

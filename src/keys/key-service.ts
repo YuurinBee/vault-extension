@@ -6,7 +6,8 @@
  * - Every request needs an unlocked session.
  * - Creating needs the Vault Key's backup quorum (Android's `setupComplete`):
  *   a key must never exist only on a device whose Vault Key backup is not
- *   in place. Checked first, before any bcrypt work; Android checks it last,
+ *   in place. The backup runner saves quorum after a Vault Key run (or
+ *   Recover VaultKey does, having just read a copy). Checked first, before any bcrypt work; Android checks it last,
  *   after generating, so only the order of refusals differs.
  * - The Vault Key passphrase is entered again and proven by decrypting the
  *   stored Vault Key, then used to encrypt the new key, as Android does. A key
@@ -28,8 +29,10 @@
  * as Android's `KeyService.verifyKeyPassphrase`: a restored key keeps the
  * passphrase it was made with, which may not be today's Vault Key passphrase.
  *
- * Not done yet, unlike Android: backing the new key up to the relays and
- * Brave Sync (associated-key writers, M4).
+ * Remote backup is not done here: the service worker queues a targeted
+ * backup job for the new key once it is stored (Android's
+ * `SetupService.addKey` → `scheduleKeyConsolidation`; see
+ * `src/backup/backup-runner.ts`).
  */
 import { KeyParseError, marshalOpenSSHEd25519Key, PassphraseRequiredError, UnsupportedKdfRoundsError } from 'meltify-ts';
 import type { KeyFailure, KeyList, KeySummary, VaultState } from '../messages.js';

@@ -79,3 +79,11 @@ button.key-card { cursor: pointer; }
 .popup-keys li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
 .popup-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .popup-keys button { padding: 0.25rem 0.5rem; font-size: 0.85rem; }
+/* Backups: the summary on the key list, and per-source tables. */
+.backup-summary { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.key-backup { font-size: 0.85rem; }
+.backup-status { display: grid; gap: 0.5rem; }
+table.sources { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+table.sources th, table.sources td { text-align: left; padding: 0.35rem 0.5rem 0.35rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.sources thead th { color: var(--muted); font-weight: 600; }
+table.sources tbody th { font-weight: 600; }

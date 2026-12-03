@@ -2,12 +2,12 @@
 
 A Chromium (Manifest V3) browser extension that works as a companion to the ZenTen Vault Android app. It logs in to an existing Vault, creates and restores associated SSH keys, and backs them up to the same Nostr relays and Brave Sync servers as the Android app, so both apps share one vault.
 
-> **Plan approved (2026-11-27). M0 closed (2026-11-30). M1 (extension shell) built; its gate passes in automated browser tests. M2 (onboarding) built except wiring the Vault Key backup runs. M3 (keys) built; its gate waits for M4's key backups.** A Vault Key can be set up with Login with QR Code (scanning the code the Android app shows), Paste VaultKey (both stored locally; the remote backup is built but not yet run), or Recover VaultKey (restored from its relay or Brave Sync backup with the Secret Combinations). The extension unlocks it and locks on request, after 5 idle minutes and on browser restart. Once unlocked it lists associated keys with their public key and fingerprint, creates new ones once the Vault Key's backup has quorum (with Android's mandatory local backup), and exports a key to the clipboard (cleared after 60 s) or as a QR code. New keys are not backed up to the relays and Brave Sync yet (M4).
+> **Plan approved (2026-11-27). M0 closed (2026-11-30). M1–M4 built; their gates wait for the hands-on checks against Android and the real servers.** A Vault Key can be set up with Login with QR Code (scanning the code the Android app shows), Paste VaultKey, or Recover VaultKey (restored from its relay or Brave Sync backup with the Secret Combinations). The extension unlocks it and locks on request, after 5 idle minutes and on browser restart. It backs up the Vault Key and every associated key to the same two Nostr relays and two Brave Sync servers as Android, restores keys it finds there, retries failed backups, and shows the status per key and server. Once unlocked it lists associated keys with their public key and fingerprint, creates new ones once the Vault Key's backup has quorum (with Android's mandatory local backup), and exports a key to the clipboard (cleared after 60 s) or as a QR code.
 
 ## Documentation
 
 - [Plan](docs/plan.md): decisions, scope, architecture, code reuse, security model, milestones and risks.
-- [Architecture](docs/architecture.md): what is implemented: build and sideloading, source layout, manifest, storage, and the session and idle lock.
+- [Architecture](docs/architecture.md): what is implemented: build and sideloading, source layout, manifest, storage, the session and idle lock, keys, and backups.
 - [Testing](docs/testing.md): how to run the tests, the Android golden-vector gate and its prerequisites.
 - [Backup spike](docs/backup-spike.md): the M0 spike that reads Android-written backups from the Nostr relays and Brave Sync servers in an MV3 service worker, how to run it, and what it found.
 

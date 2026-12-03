@@ -61,3 +61,14 @@ export function labelOf(entry: BravePasswordEntry): string | null {
   const label = value.slice(KEY_NOTE_PREFIX.length);
   return label.trim().length > 0 && label === label.trim() ? label : null;
 }
+
+/**
+ * The note an associated-key record carries: `label:<name>` with the name
+ * trimmed on the outside only, or `null` for no note when the key has no name
+ * (Android's `keyLabel` plus `KEY_NOTE_PREFIX`). The Vault Key record never
+ * has a note.
+ */
+export function keyNote(keyName: string | null): string | null {
+  const trimmed = keyName?.trim() ?? '';
+  return trimmed.length > 0 ? `${KEY_NOTE_PREFIX}${trimmed}` : null;
+}

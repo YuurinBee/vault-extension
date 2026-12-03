@@ -19,7 +19,8 @@
  * Both kinds are parameterized-replaceable (30000–39999), so a relay keeps
  * only the newest event per author, kind and `d` tag.
  *
- * Writing (`buildVaultKeyEvent`) follows `BackupService.buildBackupEvent`.
+ * Writing (`buildVaultKeyEvent`, `buildAssociatedKeyEvent`) follows
+ * `BackupService.buildBackupEvent`.
  * Android has no golden vectors for these records, so compatibility rests on
  * the rule in `AGENTS.md`: the contract above, mirrored from the Android
  * source; the decoders in this file, which follow Android's reader, reading
@@ -27,7 +28,7 @@
  */
 import { finalizeEvent, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure';
 import { decrypt, encrypt, getConversationKey } from '../crypto/nip44.js';
-import { validateImportedVaultKey } from '../onboarding/imported-key.js';
+import { validateEncryptedKeyText, validateImportedVaultKey } from '../onboarding/imported-key.js';
 import type { NostrIdentity } from '../backup/identities.js';
 
 export const VAULT_KEY_BACKUP_KIND = 37_801;
@@ -166,4 +167,56 @@ export function buildVaultKeyEvent(
     { kind: VAULT_KEY_BACKUP_KIND, tags: [['d', VAULT_KEY_D_TAG]], content, created_at: createdAtSeconds },
     identity.privateKey,
   );
+}
+
+/**
+ * The `label` tag value for a key name: trimmed, or `null` for no tag
+ * (Android's `keyLabelTag`). A blank name gets no tag rather than an empty one.
+ */
+export function keyLabelTagValue(keyName: string | null): string | null {
+  const trimmed = keyName?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Builds the signed associated-key record (`BackupService.buildBackupEvent`
+ * with kind 37802), exactly as Android writes it:
+ * - kind 37802;
+ * - tags `[["label", <name>], ["d", <createdAt>]]` in that order, or only the
+ *   `d` tag when the key has no name (Android puts the label first);
+ * - content: the key's container as one line of standard Base64, NIP-44 v2
+ *   encrypted by the identity to itself;
+ * - `created_at`: the given time in whole seconds;
+ * - signed by `identity`, which must be the Vault Key's own identity
+ *   (`keyIdentity`), never the `vkbckp` one.
+ *
+ * Like Android's `requireEncryptedAssociatedKey`, the container must pass the
+ * structural and work-factor checks without a passphrase; it must also already
+ * be in the stored one-line form, so nothing but the stored key is published.
+ *
+ * `nonce` is for tests only.
+ */
+export function buildAssociatedKeyEvent(
+  key: { createdAt: number; container: string; keyName: string | null },
+  identity: NostrIdentity,
+  createdAtSeconds: number,
+  nonce?: Uint8Array,
+): Event {
+  if (!Number.isSafeInteger(key.createdAt) || key.createdAt <= 0) {
+    throw new RangeError('Associated key ID must be a positive whole number');
+  }
+  const checked = validateEncryptedKeyText(key.container);
+  if (!checked.ok || checked.container !== key.container) {
+    throw new Error('Associated-key backup content must be a supported encrypted key as one line of Base64');
+  }
+  if (!Number.isSafeInteger(createdAtSeconds) || createdAtSeconds <= 0) {
+    throw new RangeError('created_at must be a positive whole number of seconds');
+  }
+  if (getPublicKey(identity.privateKey) !== identity.pubkey) {
+    throw new Error('Identity public key does not match its private key');
+  }
+  const label = keyLabelTagValue(key.keyName);
+  const tags = [...(label === null ? [] : [[KEY_LABEL_TAG, label]]), ['d', String(key.createdAt)]];
+  const content = encrypt(key.container, getConversationKey(identity.privateKey, identity.pubkey), nonce);
+  return finalizeEvent({ kind: ASSOCIATED_KEY_BACKUP_KIND, tags, content, created_at: createdAtSeconds }, identity.privateKey);
 }

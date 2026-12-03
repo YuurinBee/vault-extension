@@ -157,8 +157,11 @@ export class SessionManager {
    * Order: key text, then the passphrase policy (so a weak passphrase is
    * refused before any bcrypt work), then decryption.
    *
-   * Not yet done here, unlike Android: backing the Vault Key up to the relays
-   * and Brave Sync. That arrives with the backup writer later in M2.
+   * The Vault Key is backed up afterwards, not here: the service worker queues
+   * a forced Vault Key run and a full key run once this succeeds
+   * (`BackupRunner.onUnlocked`). Unlike Android's setup, which waits for
+   * quorum before finishing, the extension opens at once and refuses Create
+   * New Key until the run reaches quorum.
    */
   importVaultKey(keyText: string, passphrase: string): Promise<ImportResult> {
     return this.serialized(async () => {

@@ -9,13 +9,14 @@
  * are made by the worker, so their text never reaches the page.
  */
 import { useEffect, useState } from 'preact/hooks';
-import type { KeyList, KeySummary, VaultState } from '../../messages.js';
+import type { BackupOverview, KeyList, KeySummary, VaultState } from '../../messages.js';
 import { MAX_KEY_NAME_LENGTH, MIN_KEY_NAME_LENGTH } from '../../keys/key-name.js';
 import { formatKeyCreatedAt } from '../../keys/export-text.js';
 import { clearClipboard, describeFailure, send } from '../shared/client.js';
+import { Backups, BackupSummary, KeyBackupStatus, keyBackupSummary, useBackupOverview } from './backups.js';
 import { KeyQrCode } from './key-qr.js';
 
-type View = { name: 'list' } | { name: 'details'; createdAt: number } | { name: 'create' };
+type View = { name: 'list' } | { name: 'details'; createdAt: number } | { name: 'create' } | { name: 'backups' };
 
 /** Android's `keyIdChunks`: the creation ID in groups of four digits. */
 export function formatKeyId(createdAt: number): string {
@@ -32,7 +33,18 @@ function formatCreatedDate(createdAt: number): string {
   );
 }
 
-function KeyCard({ keySummary, dateOnly, onOpen }: { keySummary: KeySummary; dateOnly?: boolean; onOpen?: () => void }) {
+function KeyCard({
+  keySummary,
+  dateOnly,
+  onOpen,
+  backup,
+}: {
+  keySummary: KeySummary;
+  dateOnly?: boolean;
+  onOpen?: () => void;
+  /** One line about the key's remote copies, on the list. */
+  backup?: string;
+}) {
   // A restored key without a name shows no name at all, never an identifier
   // in its place (Android's `keyCardIdentity`).
   const name = keySummary.keyName?.trim() ?? '';
@@ -43,6 +55,7 @@ function KeyCard({ keySummary, dateOnly, onOpen }: { keySummary: KeySummary; dat
       <span class="muted key-date">
         Created on {dateOnly ? formatCreatedDate(keySummary.createdAt) : formatCreatedAt(keySummary.createdAt)}
       </span>
+      {backup && <span class="muted key-backup">{backup}</span>}
     </>
   );
   return onOpen ? (
@@ -158,7 +171,17 @@ function ExportPassphrase({
   );
 }
 
-function KeyDetails({ keySummary, onBack, setState }: { keySummary: KeySummary; onBack: () => void; setState: (state: VaultState) => void }) {
+function KeyDetails({
+  keySummary,
+  overview,
+  onBack,
+  setState,
+}: {
+  keySummary: KeySummary;
+  overview: BackupOverview | null;
+  onBack: () => void;
+  setState: (state: VaultState) => void;
+}) {
   const [pending, setPending] = useState<ExportAction | null>(null);
   const [copied, setCopied] = useState(false);
   // Set only after the passphrase check, and dropped on Close.
@@ -215,6 +238,7 @@ function KeyDetails({ keySummary, onBack, setState }: { keySummary: KeySummary; 
           </button>
         </div>
       )}
+      <KeyBackupStatus overview={overview} createdAt={keySummary.createdAt} setState={setState} />
       <button type="button" class="secondary" onClick={onBack}>
         Back
       </button>
@@ -435,6 +459,8 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
   useEffect(() => {
     void refresh();
   }, []);
+  // A backup run can restore keys, so the list is read again whenever backups change.
+  const overview = useBackupOverview(setState, () => void refresh());
 
   // Android's RootScreen: an owed local backup takes over the app until it is confirmed.
   const owed = keyList?.pendingLocalBackup[0];
@@ -466,9 +492,13 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
     );
   }
 
+  if (view.name === 'backups') {
+    return <Backups overview={overview} setState={setState} onBack={() => setView({ name: 'list' })} />;
+  }
+
   if (view.name === 'details') {
     const found = keyList?.keys.find((key) => key.createdAt === view.createdAt);
-    if (found) return <KeyDetails keySummary={found} setState={setState} onBack={() => setView({ name: 'list' })} />;
+    if (found) return <KeyDetails keySummary={found} overview={overview} setState={setState} onBack={() => setView({ name: 'list' })} />;
     if (keyList !== null) {
       return (
         <section class="card">
@@ -500,6 +530,7 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
       <p class="muted">
         Vault Key <code>{fingerprint}</code>. Locks after 5 minutes without use, and when the browser closes.
       </p>
+      <BackupSummary overview={overview} onOpen={() => setView({ name: 'backups' })} />
       {error && (
         <p class="error" role="alert">
           {error}
@@ -516,7 +547,12 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
         <ul class="key-list">
           {[...keyList.keys].reverse().map((key) => (
             <li key={key.createdAt}>
-              <KeyCard keySummary={key} dateOnly onOpen={() => setView({ name: 'details', createdAt: key.createdAt })} />
+              <KeyCard
+                keySummary={key}
+                dateOnly
+                backup={overview === null ? undefined : keyBackupSummary(overview, key.createdAt)}
+                onOpen={() => setView({ name: 'details', createdAt: key.createdAt })}
+              />
             </li>
           ))}
         </ul>

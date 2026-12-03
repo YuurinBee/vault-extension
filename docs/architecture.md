@@ -1,6 +1,6 @@
 # Architecture
 
-How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and backup parts (backup runs not wired yet), and M3's features: key list, details, Create New Key with its mandatory local backup, clipboard and QR export, and the popup's public-key copy.
+How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and Vault Key backup, M3's features (key list, details, Create New Key with its mandatory local backup, clipboard and QR export, the popup's public-key copy), and M4's backups: associated-key records, the consolidation engine, the backup runner and the backup status screens. Everything is tested over fakes and in a browser that reaches no server; the hands-on checks against Android and the real servers are still to do (plan, milestones).
 
 ## Building and sideloading
 
@@ -18,24 +18,27 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | Path | Role |
 | --- | --- |
 | `extension/` | Static files copied as-is: `manifest.json`, `app.html`, `popup.html`, `offscreen.html`, `styles.css` |
-| `src/background/service-worker.ts` | Wires the session to Chrome: message handling, the idle alarm, browser startup |
+| `src/background/service-worker.ts` | Wires the session and the backup runner to Chrome: message handling, the idle and backup alarms, browser startup |
 | `src/session/session.ts` | `SessionManager`: unlock, lock, idle lock. Plain logic with injected storage, clock and alarm, so it is unit tested in Node |
-| `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests), the stored Vault Key record and its backup status |
+| `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests), the stored Vault Key record, and the Vault Key and associated-key backup statuses |
 | `src/messages.ts` | Request, response and broadcast types between pages and the worker, and request validation |
 | `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
 | `src/ui/app/keys.tsx`, `src/ui/app/key-qr.tsx` | The unlocked app: key list, key details, export, Create New Key and the mandatory local backup; the export QR code (see "Associated keys") |
+| `src/ui/app/backups.tsx` | The backup summary on the key list, the Backups screen and a key's status per source (see "Backups") |
 | `src/clipboard/` | Sensitive clipboard: the worker side (`sensitive-clipboard.ts`, the 60 s clear) and the offscreen document that writes (`offscreen.ts`, page `extension/offscreen.html`) |
 | `src/keys/` | Associated keys in the worker: `key-service.ts` (list, create, export, local backup), `export-text.ts` (Android's export text), `key-id.ts` (creation IDs), `key-name.ts` (name rules), `public-info.ts` (public key, fingerprint and rounds read without the passphrase) |
 | `src/storage/associated-keys.ts` | The stored associated-key records |
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
-| `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
-| `src/backup/nostr-vault-key-writer.ts`, `src/nostr/relay-publish.ts` | Writing the Vault Key record to one relay (see below). Not called yet |
-| `src/backup/brave-vault-key-writer.ts` | Writing the Vault Key record to one Brave Sync endpoint (see below). Not called yet |
-| `src/backup/vault-key-backup.ts`, `src/storage/vault-key-backup-status.ts` | One Vault Key backup run over the four default sources, the quorum rule, and the saved backup status (see below). The run is not called yet; Recover VaultKey writes the status |
+| `src/backup/remote-readiness.ts` | The clock and network check that runs before every backup run (see below) |
+| `src/backup/nostr-vault-key-writer.ts`, `src/nostr/relay-publish.ts` | Writing the Vault Key record to one relay (see below) |
+| `src/backup/brave-vault-key-writer.ts` | Writing the Vault Key record to one Brave Sync endpoint; also the Brave commit used for associated keys (see below) |
+| `src/backup/vault-key-backup.ts`, `src/storage/vault-key-backup-status.ts` | One Vault Key backup run over the four default sources, the quorum rule, and the saved backup status (see below) |
+| `src/backup/key-backup-sources.ts`, `src/backup/key-consolidation.ts`, `src/storage/key-backup-status.ts` | Associated-key backups: each source's index, restore and write; the consolidation engine; the saved status per key and source (see "Backups") |
+| `src/backup/backup-runner.ts`, `src/backup/error-category.ts` | The queue that runs backup jobs one at a time with retries; coarse error categories for the status (see "Backups") |
 | `src/backup/vault-key-recovery.ts` | Recover VaultKey's lookup and ownership check (see below) |
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`); and the page's QR decoder (`qr-decode.ts`, jsQR) |
 | `src/ui/app/setup.tsx`, `src/ui/app/qr-scan.tsx`, `src/ui/app/recover.tsx`, `src/ui/app/passphrase-preview.tsx` | Setup when there is no Vault Key: Get started, Login with QR Code's camera step, Paste VaultKey, Recover VaultKey, and the shared passphrase strength preview |
-| `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
+| `src/crypto/`, `src/nostr/`, `src/brave/` | Shared crypto, and the Nostr and Brave record contracts, readers and transports used by the backups |
 | `spike/` | The throwaway M0 [backup spike](backup-spike.md), built separately with `npm run build:spike` |
 
 ## Manifest
@@ -52,10 +55,12 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | Area | Key | Contents |
 | --- | --- | --- |
 | `chrome.storage.local` | `vaultKey` | `{ version: 1, container, fingerprint }`: the passphrase-encrypted OpenSSH Vault Key and its `SHA256:` fingerprint. Setup stores the container as one line of standard Base64, the form Android stores; reading accepts any text form `toOpenSshPem` accepts. Validated on every read (`src/storage/vault-key-record.ts`) |
-| `chrome.storage.local` | `vaultKeyBackup` | Written by Recover VaultKey (quorum reached, no run yet); backup runs are not called yet. `{ version: 1, fingerprint, quorumReached, lastRunAt, sources }`: the Vault Key's backup status, per Android source ID `present` or `failed` with the failed stage and times, never error messages (`src/storage/vault-key-backup-status.ts`) |
+| `chrome.storage.local` | `vaultKeyBackup` | Written by every Vault Key backup run, and by Recover VaultKey (quorum reached, a run still due). `{ version: 1, fingerprint, quorumReached, lastRunAt, sources }`: the Vault Key's backup status, per Android source ID `present` or `failed` with the failed stage and times, never error messages (`src/storage/vault-key-backup-status.ts`) |
 | `chrome.storage.local` | `keys_<createdAt>` | One per associated key: `{ version: 1, createdAt, container, keyName }`, Android's `Key` model. The container is one line of Base64; the name is `null` only for a restored key without one. Nothing derived from the seed is stored. Validated on every read; a damaged record is left out of the list and counted (`src/storage/associated-keys.ts`) |
+| `chrome.storage.local` | `keyBackup` | `{ version: 1, fingerprint, lastRunAt, keys, pending }`: associated-key backup status for this Vault Key. `keys` maps each key ID to each source ID's `{ state, lastCheckedAt, lastSuccessAt, lastAttemptAt, error }`, with Android's states and an error category (`timeout`, `network-unavailable`, …), never error text; `pending` lists writes still owed. `lastRunAt` is set by full runs only (`src/storage/key-backup-status.ts`) |
 | `chrome.storage.local` | `keysPendingLocalBackup` | IDs of keys whose mandatory local backup is not confirmed yet (Android's `pendingLocalBackupKeyIds`). Written in the same `set` call as a new key, removed when empty |
 | `chrome.storage.session` | `session` | `{ passphrase, unlockedAt, lastActivityAt }` while unlocked. Memory only; cleared when the browser exits or the extension reloads; kept across service-worker restarts |
+| `chrome.storage.session` | `backupQueue` | `{ entries: [{ job, attempts, retryAt }], blocked }`: backup jobs still to run, so a restarted worker carries on. Holds no secrets. Wiped with the rest of the session area on lock |
 
 Nothing else is stored. `chrome.storage.session` uses Chrome's default access level, so only extension pages and the worker can read it; the pages never do.
 
@@ -82,7 +87,7 @@ The unlocked app opens on **Keys** (`src/ui/app/keys.tsx`), following Android's 
 
 **Create New Key** (`KeyService.createKey`), Android's `KeyService.createAssociatedKey` and `SetupService.addKey`:
 
-1. The Vault Key's backup must have reached quorum (`vaultKeyBackup` for this fingerprint). Otherwise the button is off with an explanation, and the worker refuses `vault-key-backup-pending`. This keeps Android's rule that no key is created on a device whose Vault Key is not backed up. Today only Recover VaultKey saves quorum, because backup runs are not wired yet. Android checks this last, after generating the key; the extension checks it first, to skip bcrypt work it would throw away.
+1. The Vault Key's backup must have reached quorum (`vaultKeyBackup` for this fingerprint). Otherwise the button is off with an explanation, and the worker refuses `vault-key-backup-pending`. This keeps Android's rule that no key is created on a device whose Vault Key is not backed up. Every setup method starts the Vault Key backup run, which sets quorum once a relay and a Brave server hold the key. Android checks this last, after generating the key; the extension checks it first, to skip bcrypt work it would throw away.
 2. The Vault Key passphrase, entered again as on Android, must decrypt the stored Vault Key to the recorded fingerprint.
 3. The name is trimmed and must be 3–128 characters and not contain "vault" in any spelling (`src/keys/key-name.ts`, Android's `containsReservedKeyNameTerm`: NFKC, letters only, lowercase, walked per UTF-16 unit as Kotlin does).
 4. At most 99 keys (restored keys will be exempt, as on Android).
@@ -96,7 +101,7 @@ The key's ID joins `keysPendingLocalBackup` in the same storage write.
 1. **Export Key.** Copy Key asks the worker (`copy-key-for-local-backup`) to copy the key's export to the clipboard, with no passphrase, as Android sends it to a notes app without one. The worker allows this only for a key whose backup is owed, so it is never a way around the export passphrase. Android shows a share sheet instead.
 2. **Confirm Backup.** The user pastes the saved copy back. The page tries to clear the clipboard after the paste. The worker (`confirm-local-backup`) accepts any text form of a supported encrypted key (`validateEncryptedKeyText`, Android's `validateAndNormalizeEncryptedPrivateKey`) whose container equals the stored one, compared without stopping at the first difference, and then removes the ID. The page opens the key's details.
 
-**Not done yet, unlike Android:** the new key is not backed up to the relays and Brave Sync (associated-key writers and the consolidation engine, M4). Until then a created key exists only in this browser profile and in the copy the user saved.
+**Remote backup.** After a key is stored, the worker queues a backup run for that key (Android's `scheduleKeyConsolidation`); see "Backups".
 
 **Export** (Android's `KeyDetailScreen` export actions). Export Key to Clipboard and Show Key as QR Code both ask for the passphrase that protects this key (Android's `verifyKeyPassphrase`: a restored key keeps the passphrase it was made with). The worker decrypts the key to prove it, wipes the seed, and builds Android's export text (`src/keys/export-text.ts`): the PEM block with the container as one unwrapped Base64 line, then `unixTimestamp:`, `label:` and `createdAt:` lines, the last in Android's `EEEE, MMM d, yyyy h:mm a` pattern. The text is always the encrypted key.
 
@@ -128,7 +133,7 @@ The server time is the `Date` header of an uncached `HEAD` to `https://www.googl
 
 ## Nostr Vault Key writer
 
-Built, tested against fake relays, and not called yet: the quorum step will run it for each relay after the clock check.
+Called by the Vault Key backup run for each relay after the clock check. Tested against fake relays; not yet checked against Android (plan, M2).
 
 **The record** (`buildVaultKeyEvent` in `src/nostr/backup-records.ts`) follows `BackupService.buildBackupEvent` in `vault-kotlin`: kind 37801, tags exactly `[["d","vaultkey"]]`, content the stored one-line Base64 container NIP-44 encrypted by the identity to itself, `created_at` in whole seconds, signed by the `vkbckp` backup identity. It refuses any other container text form, and an identity whose public key does not match its private key, before encrypting anything.
 
@@ -144,7 +149,7 @@ Failures carry the stage (`index`, `write`, `verify`) and the error's class and 
 
 ## Brave Sync Vault Key writer
 
-Built, tested against a fake litesync server, and not called yet: the quorum step will run it for each endpoint after the clock check, with one Sync code per run (the `vkbckp` words plus the 25th word for the run's date).
+Called by the Vault Key backup run for each endpoint after the clock check, with one Sync code per run (the `vkbckp` words plus the 25th word for the run's date).
 
 **One endpoint** (`ensureVaultKeyOnBrave`) follows the same three steps as the Nostr writer, as `KeyConsolidationEngine.ensureVaultKeyAtSource` does with `BraveSyncBackupService`:
 
@@ -156,7 +161,7 @@ Built, tested against a fake litesync server, and not called yet: the quorum ste
 
 ## Vault Key backup run and quorum
 
-Built and tested over fakes, not called yet (see "Not wired yet" below).
+Started by the backup runner (see "Backups"). Tested over fakes.
 
 **One run** (`runVaultKeyBackup` in `src/backup/vault-key-backup.ts`) follows `KeyConsolidationEngine.runVaultKeyBackup`:
 
@@ -172,7 +177,36 @@ Built and tested over fakes, not called yet (see "Not wired yet" below).
 - Failed sources are pending. A run is due while quorum is missing or a source is pending, otherwise an hour after the last run (Android's `FRESHNESS_MILLIS`).
 - A blocked run changes nothing. An invalid stored value reads as "no status", which only makes a run due again: repeating a run is always safe, because the writers check before writing.
 
-**Not wired yet.** Starting runs (after Paste VaultKey, on unlock, and by an alarm for pending sources), one run at a time, and showing the pending state in the app are the next step. They wait for the real Android round trip that `AGENTS.md` requires before the extension writes backups for users; until then a run would write to the production servers.
+## Backups
+
+Since M4 the worker backs up the Vault Key and every associated key to Android's four default sources, restores keys it finds there, and shows the status. Nothing here has been checked against Android yet; `AGENTS.md` requires that round trip before any build reaches users (plan, Decisions).
+
+**Associated-key records**, mirrored from `vault-kotlin`'s `BackupService` and `BraveSyncBackupService`:
+
+- Relay: kind 37802, tags `[["label",<trimmed name>],["d",<createdAt>]]` (no label tag for a nameless key), content the one-line container NIP-44 encrypted to itself, signed by the Vault Key's own NIP-06 identity (`buildAssociatedKeyEvent` in `src/nostr/backup-records.ts`), not the `vkbckp` identity.
+- Brave Sync: URL and realm `https://<createdAt>.zenten/`, username `<createdAt>`, the container as password, and one note `label:<trimmed name>` (none for a nameless key), committed like the Vault Key entry. As Android's `canonicalKey` does, the extension writes a key to Brave only if it opens with the session passphrase.
+
+**Sources** (`src/backup/key-backup-sources.ts`). Each has an *index* (which key IDs it holds, with every copy newest first), a *restore* per copy, and a *write*. A relay index asks for the identity's kind-37802 records (Android also asks for 37801 and ignores it) and keeps those that pass the record contract and signature. A Brave index lists the chain and skips the Vault Key entry. A relay copy restores if it decrypts to a valid encrypted key; a Brave copy must also open with the session passphrase, as on Android. Key IDs must be safe integers, since they are stored as numbers.
+
+**The engine** (`src/backup/key-consolidation.ts`) follows `KeyConsolidationEngine`:
+
+1. Skip unless forced or due (an hour after the last full run, or while a write is pending), then run the clock and network check. Blocked means nothing is decrypted or contacted.
+2. Decrypt the Vault Key once for the relay identity and the run's Sync code; wipe the seed, and the private key when the run ends.
+3. **Phase 1**, per source in order: index it. Keys found that are not stored locally are restored from the newest copy that works (never over a local key; a restored key owes no local backup). A source that cannot be indexed is `unknown` for every key, and is never written: *unknown is not missing*.
+4. Statuses are stated again from every index, so a key restored from a later source gets its status at earlier ones.
+5. **Phase 2**, per source: write each key the index proved absent, then index again. Only a key served back counts (`write-confirmed`); a failed or unserved write is `backup-failed` and stays pending.
+
+A **targeted run** (`consolidateKey`, after Create New Key or Back up now on one key) does the same for one key, does not restore others and does not move the hourly clock. The status is saved after every source, so a stopped worker loses at most one source's progress.
+
+**The runner** (`src/backup/backup-runner.ts`) owns when runs happen:
+
+- **Triggers:** unlock queues both cycles if due; Paste and QR setup queue the Vault Key run and a forced key cycle; Recover queues the Vault Key run (if due) and a forced key cycle; Create New Key queues that key; Back up now queues both cycles forced, or one key.
+- **One job at a time**, in order, in `backupQueue` (session storage). A repeated job waiting in the queue merges with the earlier one, keeping `force`. Nothing is queued while locked; a lock wipes the queue, and a job running at that moment saves nothing more to the queue.
+- **Retries:** a job blocked by the clock check, a job that throws, and a Vault Key run without quorum wait with backoff (30 s, doubling, at most 15 minutes), each job on its own backoff so others behind it still run. Failed writes of single associated keys are not retried by timer: they are pending, and the next unlock or Back up now runs them, as on Android.
+- **Worker lifetime:** before each job the runner arms the `backup-run` alarm a minute ahead, and calls `chrome.runtime.getPlatformInfo` every 20 s while a job runs, since MV3 stops an idle worker after about 30 s. If the worker is stopped anyway, the alarm starts it and the job runs again; every step is check, write if absent, read back, so repeating is safe. Waiting on a backoff, the same alarm is set for the retry time.
+- The worker broadcasts `backup-changed` when progress or the queue changes; pages ask `get-backup-status` for a `BackupOverview` (sources, activity, the Vault Key's and each key's status per source, no key material).
+
+**The UI** (`src/ui/app/backups.tsx`). The key list shows a summary line (in progress, waiting to retry and why, or the overall state) with a Backups button, and each key card says on how many of the four sources it is backed up. The **Backups** screen lists the Vault Key's status at each source and whether it has quorum, totals for keys, and Back up now. A key's details list its state at each source with the last confirmed time, and Back up now for that key.
 
 ## Setup: Paste VaultKey
 
@@ -190,7 +224,7 @@ The worker (`SessionManager.importVaultKey`) repeats every check, because it is 
 
 A weak-passphrase refusal keeps the field filled so the preview can explain it. Any other refusal clears it, as on the unlock screen.
 
-**Not done yet, unlike Android:** the pasted Vault Key is not backed up to the relays and Brave Sync. Android backs it up during setup. The Nostr and Brave Sync writers exist; the extension will back it up once the quorum step calls them later in M2 (plan, milestones).
+**Backup.** Like Android's setup, a successful Paste VaultKey or Login with QR Code queues the Vault Key backup run and a forced associated-key run (see "Backups"). Unlike Android, setup does not wait for quorum: the app opens at once and the run is retried in the background until it reaches quorum; Create New Key stays off until then.
 
 ## Setup: Login with QR Code
 

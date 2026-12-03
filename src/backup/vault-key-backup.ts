@@ -20,8 +20,8 @@
  * identity's private key are wiped when the run ends. The Sync code is a
  * JavaScript string, which cannot be wiped; it is dropped with the run.
  *
- * Nothing calls this yet. Callers must not start two runs at once (Android
- * holds `operationMutex`), and must save the result with
+ * `BackupRunner` (`backup-runner.ts`) calls it, one job at a time (Android
+ * holds `operationMutex`), and saves the result with
  * `recordVaultKeyBackupRun` (`storage/vault-key-backup-status.ts`).
  */
 import type { NostrIdentity } from './identities.js';

@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { extensionArgs } from './offline-args.js';
 
 const extensionDir = resolve(import.meta.dirname, '../../dist/extension');
 /** "abandon" ×23 + "art": a valid BIP-39 checksum, as 1-based word positions. */
@@ -36,7 +37,7 @@ beforeAll(async () => {
   context = await chromium.launchPersistentContext(profileDir, {
     channel: 'chromium',
     headless: true,
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: extensionArgs(extensionDir),
   });
   page = await context.newPage();
   await page.goto(new URL('app.html', (await serviceWorker()).url()).toString());

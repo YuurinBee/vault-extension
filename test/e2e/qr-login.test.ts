@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { VAULT_KEY_STORAGE_KEY } from '../../src/storage/vault-key-record.js';
 import { cryptoVectors, ENCRYPTED_FIXTURE_PASSPHRASE } from '../golden/vectors.js';
 import { qrY4m } from '../onboarding/qr-frame.js';
+import { extensionArgs } from './offline-args.js';
 
 const extensionDir = resolve(import.meta.dirname, '../../dist/extension');
 const container = decodeOpenSSHPem(cryptoVectors.keys.encryptedEd25519Pem).b64;
@@ -45,8 +46,7 @@ async function openWithCamera(qrText: string, allowCamera = true): Promise<{ pag
     channel: 'chromium',
     headless: true,
     args: [
-      `--disable-extensions-except=${extensionDir}`,
-      `--load-extension=${extensionDir}`,
+      ...extensionArgs(extensionDir),
       '--use-fake-device-for-media-stream',
       `--use-file-for-fake-video-capture=${video}`,
       allowCamera ? '--use-fake-ui-for-media-stream' : '--deny-permission-prompts',

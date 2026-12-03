@@ -8,6 +8,8 @@
  */
 import type { RecoveryFailure } from './backup/vault-key-recovery.js';
 import type { ImportedKeyError } from './onboarding/imported-key.js';
+import type { KeySourceStatus } from './storage/key-backup-status.js';
+import type { SourceBackupStatus } from './storage/vault-key-backup-status.js';
 
 /** What a page may show. Contains public data only. */
 export type VaultState =
@@ -93,6 +95,42 @@ export type KeyFailure =
   /** Confirm Backup: the stored key cannot be read to compare. */
   | { code: 'backup-unavailable' };
 
+/**
+ * What the app shows about backups (`get-backup-status`). Public facts only:
+ * states, times and coarse error categories, never key material or server
+ * error text.
+ */
+export interface BackupOverview {
+  /** Android's default sources, in order. */
+  sources: Array<{ id: string; label: string; type: 'nostr-relay' | 'brave-sync' }>;
+  activity: {
+    /** The job running now, if any. */
+    running: 'vault-key' | 'keys' | 'key' | null;
+    /** The key a targeted job is working on. */
+    runningKey: number | null;
+    /** Jobs waiting behind the running one. */
+    waiting: number;
+    /** When the next retry starts, while a job waits out its backoff (ms since the epoch). */
+    retryAt: number | null;
+    /** Why the clock and network check last stopped a job, until a job completes. */
+    blocked: 'no-internet' | 'device-time-incorrect' | null;
+  };
+  vaultKey: {
+    quorumReached: boolean;
+    lastRunAt: number | null;
+    /** By source ID; a source with no entry has not been tried yet. */
+    sources: Record<string, SourceBackupStatus>;
+  };
+  keys: {
+    /** When the last full run finished. */
+    lastRunAt: number | null;
+    /** Key and source pairs waiting for a retry. */
+    pending: number;
+    /** By key ID (decimal creation ID), then by source ID. */
+    statuses: Record<string, Record<string, KeySourceStatus>>;
+  };
+}
+
 /** Number of Secret Combination values (Android's 8 rows of 3). */
 export const SECRET_COMBINATION_COUNT = 24;
 
@@ -115,7 +153,11 @@ export type Request =
   /** Mandatory local backup, step 1: copy the export of a key whose backup is owed. */
   | { type: 'copy-key-for-local-backup'; createdAt: number }
   /** Mandatory local backup, step 2: the saved copy, pasted back. */
-  | { type: 'confirm-local-backup'; createdAt: number; keyText: string };
+  | { type: 'confirm-local-backup'; createdAt: number; keyText: string }
+  /** The backup state of the Vault Key and every key. */
+  | { type: 'get-backup-status' }
+  /** Back up now: everything (the Vault Key, then every key), or one key. */
+  | { type: 'run-backup'; scope: 'all' } | { type: 'run-backup'; scope: 'key'; createdAt: number };
 
 /** `list-keys` answer. */
 export interface KeyList {
@@ -136,6 +178,7 @@ export type Response =
   | { ok: true; state: VaultState; exportText: string }
   /** A clipboard copy: when the worker clears it (ms since the epoch). */
   | { ok: true; state: VaultState; clipboardClearsAt: number }
+  | { ok: true; state: VaultState; backup: BackupOverview }
   | { ok: false; failure: UnlockFailure | ImportFailure | RecoverFailure | KeyFailure; state: VaultState }
   | { ok: false; error: 'bad-request' | 'internal' };
 
@@ -143,6 +186,14 @@ export type Response =
 export interface StateChangedMessage {
   type: 'state-changed';
   state: VaultState;
+}
+
+/**
+ * Broadcast when backup progress, the backup queue or the stored keys change
+ * (a restore adds keys). Carries nothing: pages ask for what they show.
+ */
+export interface BackupChangedMessage {
+  type: 'backup-changed';
 }
 
 function isKeyId(value: unknown): value is number {
@@ -161,7 +212,13 @@ export function parseRequest(message: unknown): Request | null {
     case 'lock':
     case 'activity':
     case 'list-keys':
+    case 'get-backup-status':
       return { type };
+    case 'run-backup': {
+      const { scope, createdAt } = message as { scope?: unknown; createdAt?: unknown };
+      if (scope === 'all') return { type, scope };
+      return scope === 'key' && isKeyId(createdAt) ? { type, scope, createdAt } : null;
+    }
     case 'export-key': {
       const { createdAt, passphrase, destination } = message as { createdAt?: unknown; passphrase?: unknown; destination?: unknown };
       if (!isKeyId(createdAt) || typeof passphrase !== 'string') return null;

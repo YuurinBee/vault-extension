@@ -1,17 +1,20 @@
 /**
  * Associated keys through the real UI, in the built extension: the empty list,
  * the backup-quorum gate on Create New Key, creating a key, its mandatory
- * local backup, its details, and clipboard and QR export.
+ * local backup, its details and backup status, and clipboard and QR export.
  *
  * The Vault Key is the Android golden test key, set up with Paste VaultKey.
- * Quorum is written straight into storage, in the shape Recover VaultKey
- * saves, because backup runs are not wired into the worker yet.
+ * The browser resolves no host names (`offline-args.ts`), so the real backup
+ * runs that setup starts fail at every source: the Vault Key never reaches
+ * quorum here. Quorum is then written straight into storage, in the shape
+ * Recover VaultKey saves, to reach Create New Key.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { extensionArgs } from './offline-args.js';
 import { parseVaultKey } from '../../src/crypto/ssh-key.js';
 import { readKeyPublicInfo } from '../../src/keys/public-info.js';
 import { ASSOCIATED_KEY_PREFIX, PENDING_LOCAL_BACKUP_KEY, type AssociatedKeyRecord } from '../../src/storage/associated-keys.js';
@@ -49,7 +52,7 @@ beforeAll(async () => {
   context = await chromium.launchPersistentContext(profileDir, {
     channel: 'chromium',
     headless: true,
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: extensionArgs(extensionDir),
   });
   // Chromium's headless clipboard needs the permission to read back what was copied.
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -75,6 +78,22 @@ describe('associated keys', () => {
     await expect.poll(() => page.getByText('No keys yet').isVisible()).toBe(true);
     expect(await page.getByRole('button', { name: 'Create New Key' }).isDisabled()).toBe(true);
     expect(await page.getByText('Your Vault Key is not backed up yet.').isVisible()).toBe(true);
+  });
+
+  it('runs the Vault Key backup after setup, and shows each unreachable source as failed', async () => {
+    // The run setup started: every source fails to connect, so no quorum.
+    await expect
+      .poll(async () => Object.keys(((await localItem(VAULT_KEY_BACKUP_STATUS_KEY)) as { sources?: object } | undefined)?.sources ?? {}).length)
+      .toBe(4);
+    expect(await localItem(VAULT_KEY_BACKUP_STATUS_KEY)).toMatchObject({ quorumReached: false, lastRunAt: expect.any(Number) });
+    // It is retried with backoff, as Android's setup keeps retrying.
+    await expect.poll(async () => (await (await serviceWorker()).evaluate(() => chrome.alarms.get('backup-run')))?.scheduledTime ?? 0).toBeGreaterThan(Date.now());
+
+    await page.getByRole('button', { name: 'Backups', exact: true }).click();
+    await expect.poll(() => page.getByRole('heading', { name: 'Backups' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByText('Failed: could not check').count()).toBe(4);
+    expect(await page.getByText(/^Not backed up yet: it needs a copy on at least one relay/).isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
   });
 
   it('allows Create New Key once quorum is saved', async () => {
@@ -143,6 +162,16 @@ describe('associated keys', () => {
     expect(await localItem(PENDING_LOCAL_BACKUP_KEY)).toBeUndefined();
   });
 
+  it("shows the key's backup at each source, tried once it was created", async () => {
+    // The targeted job queued by Create New Key could not reach any source.
+    await expect.poll(() => page.getByText('Could not check (could not connect)').count()).toBe(4);
+    expect(await page.getByRole('columnheader', { name: 'Last confirmed' }).isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'Back up now' }).click();
+    // Queued again, and it fails the same way; the page follows the worker.
+    await expect.poll(() => page.getByRole('button', { name: 'Back up now' }).isEnabled()).toBe(true);
+    expect(await page.getByRole('alert').count()).toBe(0);
+  });
+
   it('shows the public key and fingerprint, and copies the public key', async () => {
     const [stored] = await storedKeys();
     const info = readKeyPublicInfo(stored!.container)!;
@@ -186,7 +215,7 @@ describe('associated keys', () => {
   });
 
   it('lists the new key and keeps it after locking and unlocking', async () => {
-    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect.poll(() => page.getByRole('button', { name: /^Work laptop,/ }).isVisible()).toBe(true);
     await page.getByRole('button', { name: 'Lock' }).click();
     await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);

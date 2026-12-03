@@ -41,12 +41,35 @@ export type BravePasswordWriter = (options: {
   url: string;
   username: string;
   password: string;
+  /** The single default note (`label:<name>` on associated-key records); omitted for none. */
+  note?: string;
 }) => Promise<void>;
 
-/** Production writer: `brave-sync-ts`'s `pushPassword`, without a note. */
-export const pushBravePassword: BravePasswordWriter = async ({ endpoint, syncCode, url, username, password }) => {
-  const result = await pushPassword({ seedPhrase: syncCode, url, username, password, serverUrl: endpoint });
-  if (!result.success) throw new Error(result.error ?? 'Brave Sync rejected the password');
+/**
+ * A Brave Sync write failed. `pushPassword` reports every failure (network,
+ * HTTP status, a refused commit) as text, so the original error class is lost;
+ * `errorCategory` (`error-category.ts`) reads the message instead.
+ */
+export class BraveWriteError extends Error {
+  override name = 'BraveWriteError';
+}
+
+/**
+ * Production writer: `brave-sync-ts`'s `pushPassword`. A note is the default
+ * (unnamed) note, not hidden, which is the Note Android's
+ * `PasswordEntityCodec` writes: an empty display name, the value, the date
+ * and `hide_by_default` false.
+ */
+export const pushBravePassword: BravePasswordWriter = async ({ endpoint, syncCode, url, username, password, note }) => {
+  const result = await pushPassword({
+    seedPhrase: syncCode,
+    url,
+    username,
+    password,
+    serverUrl: endpoint,
+    ...(note === undefined ? {} : { note: { value: note, hidden: false } }),
+  });
+  if (!result.success) throw new BraveWriteError(result.error ?? 'Brave Sync rejected the password');
 };
 
 export interface BraveVaultKeyWriterDeps {
