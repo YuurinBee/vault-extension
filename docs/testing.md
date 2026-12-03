@@ -75,6 +75,13 @@ The same `AGENTS.md` rule as Nostr writing. The Android side is mirrored in test
 | `test/backup/brave-vault-key-writer.android-parity.test.ts` | The production list and commit paths against the fake server, read the Android way: on a chain with Android's Nigori, one committed entity that Android's keys decrypt to URL and realm `https://vaultkey.zenten/`, username `vaultkey`, the container as password and no note, with version 0, the realm as name, Android's client tag hash and key name, both encrypted copies, HTML scheme and manually-added type; no second Nigori. On a new chain, a Nigori commit matching `NigoriInitializer` (flags, CUSTOM_PASSPHRASE, PBKDF2, a keybag holding Android's user, encryption and MAC keys). A second run writes nothing; an acknowledged but unserved commit fails verification; an unreachable server is never written to. Checked to fail with the wrong keys |
 | `test/backup/brave-vault-key-writer.test.ts` | `ensureVaultKeyOnBrave` decisions over fake list and write functions: present means no write; a never-initialized chain is written then confirmed; a record with a note, another URL or username, or an associated-key ID is not present; a failed list never writes; failed write and failed or empty read-back are reported by stage; a non-canonical container is refused before writing; outcomes hold neither key material nor the Sync code |
 
+## Vault Key backup run and status
+
+| Test file | What it proves |
+| --- | --- |
+| `test/backup/vault-key-backup.test.ts` | `runVaultKeyBackup`: Android's four default sources, IDs and order; every source tried in order with the run's `vkbckp` identity and one Sync code dated from the run's start; progress per source; quorum needs a relay and a Brave server (present and written alike); a failed or throwing source does not stop the run and is reported; offline or a wrong clock blocks before decrypting or contacting anything; unreachable time sources do not block; the seed and the identity's private key are wiped; a wrong passphrase throws before any source. End to end with the real writers over an in-memory relay and two fake litesync servers: an empty set of sources ends holding records the backup identity decrypts, and a second run writes nothing |
+| `test/storage/vault-key-backup-status.test.ts` | The saved status: none for a new key, so a run is due; a run records present and failed sources by stage and never error messages; a later failure keeps the source's last success and quorum once reached; a run that missed quorum leaves it due; a blocked run changes nothing; a status for another Vault Key is ignored; due while a source is pending, otherwise after an hour; invalid stored values read as no status |
+
 ## Brave Sync backup reading
 
 | Test file | What it proves |

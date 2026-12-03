@@ -20,13 +20,14 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `extension/` | Static files copied as-is: `manifest.json`, `app.html`, `popup.html`, `styles.css` |
 | `src/background/service-worker.ts` | Wires the session to Chrome: message handling, the idle alarm, browser startup |
 | `src/session/session.ts` | `SessionManager`: unlock, lock, idle lock. Plain logic with injected storage, clock and alarm, so it is unit tested in Node |
-| `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests) and the stored Vault Key record |
+| `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests), the stored Vault Key record and its backup status |
 | `src/messages.ts` | Request, response and broadcast types between pages and the worker, and request validation |
 | `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
 | `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
 | `src/backup/nostr-vault-key-writer.ts`, `src/nostr/relay-publish.ts` | Writing the Vault Key record to one relay (see below). Not called yet |
 | `src/backup/brave-vault-key-writer.ts` | Writing the Vault Key record to one Brave Sync endpoint (see below). Not called yet |
+| `src/backup/vault-key-backup.ts`, `src/storage/vault-key-backup-status.ts` | One Vault Key backup run over the four default sources, the quorum rule, and the saved backup status (see below). Not called yet |
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`) |
 | `src/ui/app/setup.tsx` | The setup screen shown when there is no Vault Key |
 | `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
@@ -45,9 +46,10 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | Area | Key | Contents |
 | --- | --- | --- |
 | `chrome.storage.local` | `vaultKey` | `{ version: 1, container, fingerprint }`: the passphrase-encrypted OpenSSH Vault Key and its `SHA256:` fingerprint. Setup stores the container as one line of standard Base64, the form Android stores; reading accepts any text form `toOpenSshPem` accepts. Validated on every read (`src/storage/vault-key-record.ts`) |
+| `chrome.storage.local` | `vaultKeyBackup` | Defined, not written yet (nothing runs a backup). `{ version: 1, fingerprint, quorumReached, lastRunAt, sources }`: the Vault Key's backup status, per Android source ID `present` or `failed` with the failed stage and times, never error messages (`src/storage/vault-key-backup-status.ts`) |
 | `chrome.storage.session` | `session` | `{ passphrase, unlockedAt, lastActivityAt }` while unlocked. Memory only; cleared when the browser exits or the extension reloads; kept across service-worker restarts |
 
-Nothing else is stored yet. `chrome.storage.session` uses Chrome's default access level, so only extension pages and the worker can read it; the pages never do.
+Nothing else is stored. `chrome.storage.session` uses Chrome's default access level, so only extension pages and the worker can read it; the pages never do.
 
 ## Session and idle lock
 
@@ -106,6 +108,26 @@ Built, tested against a fake litesync server, and not called yet: the quorum ste
 3. List again. Only a record the endpoint serves back counts (`written`).
 
 **The commit** is `brave-sync-ts`'s `pushPassword`, the same entity Android's `PasswordEntityCodec.create` builds: a new entity (version 0) named after the realm, the Chromium client tag hash, and `PasswordSpecificsData` (HTML scheme, manually added, empty form elements) encrypted with the chain's Nigori keys into both `encrypted` and `encrypted_notes_backup`. Every entry in the commit response must be `SUCCESS`. Like Android's `BravePasswordService.resolveKeys`, `pushPassword` first commits a Nigori record when the chain has none (PBKDF2, custom passphrase, the keybag Android's `NigoriInitializer` writes). That initialization is safe only because `brave-sync-ts` 1.0.5's `fetchNigoriSettings` throws on failed requests, so an unreachable server is never mistaken for an empty chain.
+
+## Vault Key backup run and quorum
+
+Built and tested over fakes, not called yet (see "Not wired yet" below).
+
+**One run** (`runVaultKeyBackup` in `src/backup/vault-key-backup.ts`) follows `KeyConsolidationEngine.runVaultKeyBackup`:
+
+1. The clock and network check. Offline or a clock more than 2 minutes off ends the run as `blocked` before anything is decrypted or contacted; an unreachable time source does not.
+2. Decrypt the stored Vault Key once with the session passphrase, derive the `vkbckp` backup identity and the run's Brave Sync code (dated from the run's start), and wipe the seed. A wrong passphrase throws here, before any source.
+3. Try Android's four default sources in Android's order (`DEFAULT_BACKUP_SOURCES`: kbckp1, kbckp2, litesync1, litesync2, with Android's source IDs), each through its writer, and keep going after a failure. A writer that throws counts as an `index` failure of that source. The identity's private key is wiped when the run ends.
+4. **Quorum** is at least one relay *and* at least one Brave Sync server holding the record, written or already present. One type alone is not a usable backup, because Recover VaultKey elsewhere may reach only one of them.
+
+**The saved status** (`src/storage/vault-key-backup-status.ts`) mirrors Android's Vault Key quorum flag, per-source statuses, pending writes and last-run time:
+
+- It names the Vault Key it describes by fingerprint. No status for the stored key means the backup is pending. That covers a key pasted before the backup existed and a run cut short by the worker stopping, with no migration.
+- `quorumReached` stays true once reached, as Android's setup completion does; later failures are pending sources, not a lost backup.
+- Failed sources are pending. A run is due while quorum is missing or a source is pending, otherwise an hour after the last run (Android's `FRESHNESS_MILLIS`).
+- A blocked run changes nothing. An invalid stored value reads as "no status", which only makes a run due again: repeating a run is always safe, because the writers check before writing.
+
+**Not wired yet.** Starting runs (after Paste VaultKey, on unlock, and by an alarm for pending sources), one run at a time, and showing the pending state in the app are the next step. They wait for the real Android round trip that `AGENTS.md` requires before the extension writes backups for users; until then a run would write to the production servers.
 
 ## Setup: Paste VaultKey
 
