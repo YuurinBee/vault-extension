@@ -25,7 +25,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Product role | Companion to the Android app | Logs in to an existing Vault; not a standalone vault |
 | Browsers | Chromium only (Chrome, Brave, Edge), Manifest V3 | Firefox and Safari later |
 | Distribution | Sideloaded in developer mode through the client pilot; unlisted Chrome Web Store listing after the M5 security review | No store review or automatic updates until then |
-| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. `brave-sync-ts` is pinned to `v1.0.4` (2026-11-30), which carries the GET_UPDATES error fix. `meltify-ts` is still a local `file:` link until its branches `feat/kdf-rounds-bounds` (rounds check) and `fix/git-install-build` (`prepare` build, so tags install) are merged and released |
+| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. `brave-sync-ts` is pinned to `v1.0.5` (2026-12-03), which carries the GET_UPDATES error fix (`v1.0.4`) and keeps its Node.js DNS fallback out of browser bundles (`v1.0.5`). `meltify-ts` is still a local `file:` link until its branches `feat/kdf-rounds-bounds` (rounds check) and `fix/git-install-build` (`prepare` build, so tags install) are merged and released |
 | UI framework | Preact | About 4 KB; keeps the bundle small beside the zxcvbn dictionaries |
 | Vault Key setup | Login with QR Code, Paste VaultKey, Recover VaultKey | No Create VaultKey |
 | Associated keys | Create, restore, list, view | New keys reach Android on its next sync |
@@ -43,6 +43,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
 | Brave Sync | `brave-sync-ts` for transport, auth, Nigori and password entities; the Vault record contract and the 25th word live in the extension (`src/brave/`) | Changed 2026-11-30 from "extended upstream": custom endpoints already work through `serverUrl`, and Android also keeps the record contract in its app layer, not in its Brave client. Upstream gets only general fixes |
 | Nostr | `nostr-tools` | NIP-44, NIP-42, event signing |
+| DNS fallback | None | `brave-sync-ts` can bypass a blocking OS resolver in Node.js. The extension does not need it: since `v1.0.5` the library's `browser` field swaps that code for a stub in our build, so a DNS failure is reported as a network error. Decided 2026-12-03 |
 
 ## 3. Scope
 
@@ -191,7 +192,7 @@ No dates yet. Each milestone ends with its gate.
     - [ ] Login with QR Code.
     - [x] Passphrase policy and strength preview (2026-12-02).
     - [ ] Vault Key backup with quorum and clock check, including for a Vault Key pasted before the writer existed.
-    - [ ] Make `brave-sync-ts`'s Node-only DNS fallback browser-safe before it is bundled into the worker ([backup spike](backup-spike.md#still-open)). Fixed upstream on branch `fix/browser-dns-fallback` (2026-12-02): the Node.js tier moved to its own module, which the package's `browser` field swaps for a stub, so an esbuild browser bundle has no `dns` or `https` imports left (checked against the Brave reader). Still to do: merge, release, and pin the extension to the new tag. Meanwhile `npm run build` fails if `service-worker.js` contains any dynamic `import()`, which MV3 workers reject.
+    - [x] Keep `brave-sync-ts`'s Node-only DNS fallback out of the worker (2026-12-03, [backup spike](backup-spike.md#still-open)). Fixed upstream in PR #12, released as `v1.0.5`: the Node.js tier moved to its own module, which the package's `browser` field swaps for a stub, so an esbuild browser bundle of the Brave reader has no dynamic imports left. The extension is pinned to `v1.0.5`; unit, live and browser tests pass against it. `npm run build` also fails if `service-worker.js` ever contains a dynamic `import()`, which MV3 workers reject.
     - Gate: a Vault set up on Android opens in the extension by all three paths.
 4. **M3 – Keys**
     - Key list, details, public key and fingerprint.

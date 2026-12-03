@@ -9,7 +9,7 @@ export default defineConfig({
     testTimeout: 30_000,
     server: {
       deps: {
-        // brave-sync-ts v1.0.4's generated protobuf files import siblings without a
+        // brave-sync-ts v1.0.5's generated protobuf files import siblings without a
         // `.js` extension, which Node's ESM resolver rejects. Letting Vite transform
         // the package resolves them, as esbuild does for the extension bundle.
         // Remove once the extension pins a release with upstream branch

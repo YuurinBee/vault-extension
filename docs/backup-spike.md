@@ -99,7 +99,7 @@ For recovery this means "server down" becomes "no backup". On the write path, `p
 - Every reader checks `errorCode` through the new `assertGetUpdatesSucceeded`.
 - Tests fail without the fix and pass with it.
 
-The extension pins `v1.0.4`, and `test/live/brave.test.ts` passes against it.
+The extension pinned `v1.0.4`, and `test/live/brave.test.ts` passed against it. It now pins `v1.0.5` (below), and the test still passes.
 
 ## Findings so far
 
@@ -147,4 +147,4 @@ Run with the 24 Secret Combinations and the passphrase against the same Vault:
 ### Still open
 
 - Whether WebSocket traffic alone keeps a long run alive (Chrome 116+ should allow this).
-- `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded. Needed before M2 bundles `brave-sync-ts` into the worker (see [plan](plan.md#7-milestones)). Fixed upstream on branch `fix/browser-dns-fallback` (2026-12-02) with a `browser`-field stub; not yet released.
+- `brave-sync-ts` bundles a Node-only DNS fallback (`dns/promises`, `https`) behind dynamic imports. It runs only after a DNS failure and fails closed in a worker, but it should be made tree-shakable or browser-guarded. Needed before M2 bundles `brave-sync-ts` into the worker (see [plan](plan.md#7-milestones)). **Resolved 2026-12-03:** fixed upstream in PR #12 and released in `v1.0.5`, which the extension pins. A browser bundle now gets a stub with no `dns` or `https` imports. The extension does not need a DNS fallback in any case.
