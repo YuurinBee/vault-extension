@@ -88,7 +88,7 @@ describe('Paste VaultKey', () => {
 
   it('opens the Vault with the right passphrase, storing only the encrypted key', async () => {
     await submitPassphrase(ENCRYPTED_FIXTURE_PASSPHRASE);
-    await expect.poll(() => page.getByRole('heading', { name: 'Unlocked' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
     const stored = await storage();
     expect(stored.local[VAULT_KEY_STORAGE_KEY]).toEqual({
       version: 1,
@@ -103,6 +103,6 @@ describe('Paste VaultKey', () => {
     await page.getByRole('button', { name: 'Lock' }).click();
     await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
     await page.getByRole('button', { name: 'Unlock' }).click();
-    await expect.poll(() => page.getByRole('heading', { name: 'Unlocked' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
   });
 });

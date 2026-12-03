@@ -1,11 +1,12 @@
 /**
  * The full-tab app (`app.html`): setup when the browser has no Vault Key,
- * the lock screen, and the unlocked shell that keys (M3) build on.
+ * the lock screen, and the associated keys once unlocked.
  */
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import type { VaultState } from '../../messages.js';
 import { describeFailure, send, useActivityReporting, useVaultState } from '../shared/client.js';
+import { Keys } from './keys.js';
 import { SetUpVault } from './setup.js';
 
 function UnlockForm({ fingerprint, onUnlocked }: { fingerprint: string; onUnlocked: (state: VaultState) => void }) {
@@ -71,24 +72,7 @@ function App() {
     case 'locked':
       return <UnlockForm fingerprint={state.fingerprint} onUnlocked={setState} />;
     case 'unlocked':
-      return (
-        <section class="card">
-          <h2>Unlocked</h2>
-          <p class="muted">
-            Vault Key <code>{state.fingerprint}</code>
-          </p>
-          <p class="muted">Locks after 5 minutes without use, and when the browser closes.</p>
-          <button
-            type="button"
-            onClick={async () => {
-              const response = await send({ type: 'lock' });
-              if (response.ok) setState(response.state);
-            }}
-          >
-            Lock
-          </button>
-        </section>
-      );
+      return <Keys fingerprint={state.fingerprint} setState={setState} />;
   }
 }
 

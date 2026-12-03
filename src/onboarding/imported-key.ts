@@ -69,6 +69,19 @@ const AES_BLOCK_BYTES = 16;
  * reader skips some of these, so they are checked here.
  */
 export function readContainerRounds(der: Uint8Array): number | null {
+  return readContainerHeader(der)?.rounds ?? null;
+}
+
+/** The unencrypted parts of an `openssh-key-v1` container that Vault reads without a passphrase. */
+export interface ContainerHeader {
+  /** Declared bcrypt rounds (not yet checked against 128–8192). */
+  rounds: number;
+  /** The SSH wire-format public key blob, as stored (not yet checked to be Ed25519). */
+  publicKeyBlob: Uint8Array;
+}
+
+/** `readContainerRounds`, also returning the public key blob. Same structural checks. */
+export function readContainerHeader(der: Uint8Array): ContainerHeader | null {
   const view = new DataView(der.buffer, der.byteOffset, der.byteLength);
   if (der.length < MAGIC.length || MAGIC.some((byte, i) => der[i] !== byte)) return null;
   let offset = MAGIC.length;
@@ -91,7 +104,8 @@ export function readContainerRounds(der: Uint8Array): number | null {
   if (readString() === null || readString() === null) return null; // cipher, kdf (names checked by meltify)
   const options = readString();
   if (options === null || readU32() !== 1) return null; // exactly one key
-  if (readString() === null) return null; // public key
+  const publicKey = readString();
+  if (publicKey === null) return null;
   const encrypted = readString();
   if (encrypted === null || offset !== der.length) return null;
   const encryptedLength = encrypted.end - encrypted.start;
@@ -102,7 +116,8 @@ export function readContainerRounds(der: Uint8Array): number | null {
   const salt = readString();
   if (salt === null || salt.end === salt.start) return null;
   const rounds = readU32();
-  return offset === options.end ? rounds : null;
+  if (rounds === null || offset !== options.end) return null;
+  return { rounds, publicKeyBlob: der.slice(publicKey.start, publicKey.end) };
 }
 
 export function validateImportedVaultKey(rawText: string): ImportedKeyResult {

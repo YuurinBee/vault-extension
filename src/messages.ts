@@ -2,9 +2,9 @@
  * Runtime messages between the UI pages (app tab, popup) and the service worker.
  *
  * The service worker owns the session. Pages ask it for the current state and
- * send setup, unlock, lock and activity requests; the passphrase travels only
- * in the `import-vault-key`, `recover-vault-key` and `unlock` requests and never comes back in a
- * response.
+ * send setup, unlock, lock, activity and key requests; the passphrase travels
+ * only in the `import-vault-key`, `recover-vault-key`, `unlock` and
+ * `create-key` requests and never comes back in a response.
  */
 import type { RecoveryFailure } from './backup/vault-key-recovery.js';
 import type { ImportedKeyError } from './onboarding/imported-key.js';
@@ -47,6 +47,36 @@ export type RecoverFailure =
   | { code: 'weak-passphrase' }
   | RecoveryFailure;
 
+/**
+ * What a page may show about an associated key: public data only, never the
+ * container. The public fields are `null` when the stored container's header
+ * cannot be read (Android shows "Unavailable").
+ */
+export interface KeySummary {
+  /** Creation ID in microseconds; also the key's ID in every request. */
+  createdAt: number;
+  keyName: string | null;
+  /** `ssh-ed25519 AAAA…`, with no comment. */
+  publicKey: string | null;
+  fingerprint: string | null;
+  rounds: number | null;
+}
+
+/** Why a key request was refused. */
+export type KeyFailure =
+  /** The session is not unlocked; key requests need an unlocked session. */
+  | { code: 'locked' }
+  /**
+   * The Vault Key's backup has not reached quorum, so no associated key may be
+   * created yet (Android's `SetupService.addKey` check).
+   */
+  | { code: 'vault-key-backup-pending' }
+  | { code: 'empty-passphrase' }
+  | { code: 'wrong-passphrase' }
+  | { code: 'invalid-key-name'; reason: 'length' | 'reserved' }
+  /** Android's ceiling of 99 user-created keys. */
+  | { code: 'key-limit' };
+
 /** Number of Secret Combination values (Android's 8 rows of 3). */
 export const SECRET_COMBINATION_COUNT = 24;
 
@@ -59,11 +89,26 @@ export type Request =
   | { type: 'unlock'; passphrase: string }
   | { type: 'lock' }
   /** Sent by pages on user input while unlocked, throttled; resets the idle timer. */
-  | { type: 'activity' };
+  | { type: 'activity' }
+  /** The associated keys, oldest first, and whether a new one may be created. */
+  | { type: 'list-keys' }
+  /** Create an associated key, protected by the Vault Key passphrase (re-entered, as on Android). */
+  | { type: 'create-key'; keyName: string; passphrase: string };
+
+/** `list-keys` answer. */
+export interface KeyList {
+  keys: KeySummary[];
+  /** Stored records that could not be read and are left out. */
+  unreadable: number;
+  /** False until the Vault Key's backup reaches quorum (see `vault-key-backup-pending`). */
+  canCreate: boolean;
+}
 
 export type Response =
   | { ok: true; state: VaultState }
-  | { ok: false; failure: UnlockFailure | ImportFailure | RecoverFailure; state: VaultState }
+  | { ok: true; state: VaultState; keyList: KeyList }
+  | { ok: true; state: VaultState; key: KeySummary }
+  | { ok: false; failure: UnlockFailure | ImportFailure | RecoverFailure | KeyFailure; state: VaultState }
   | { ok: false; error: 'bad-request' | 'internal' };
 
 /** Broadcast by the service worker to every open page after a setup, lock or unlock. */
@@ -83,7 +128,12 @@ export function parseRequest(message: unknown): Request | null {
     case 'get-state':
     case 'lock':
     case 'activity':
+    case 'list-keys':
       return { type };
+    case 'create-key': {
+      const { keyName, passphrase } = message as { keyName?: unknown; passphrase?: unknown };
+      return typeof keyName === 'string' && typeof passphrase === 'string' ? { type, keyName, passphrase } : null;
+    }
     case 'unlock': {
       const { passphrase } = message as { passphrase?: unknown };
       return typeof passphrase === 'string' ? { type, passphrase } : null;

@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M2 (onboarding), started 2026-12-02 with Paste VaultKey and the passphrase policy. M1's gate is met in automated browser tests (2026-11-30); its manual check in Chrome or Brave is still to do. M0 closed on 2026-11-30.
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M3 (keys), started 2026-12-03 with the key list, details and Create New Key. M2 (onboarding) is built except wiring the Vault Key backup runs; its hands-on checks (the Android round trip, a real webcam, Recover against a real backup) and M1's manual check are deferred until M3's basic features are in (see Decisions). M0 closed on 2026-11-30.
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -46,6 +46,8 @@ Every row was decided in the planning session. Record a change to any of them he
 | Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
 | Brave Sync | `brave-sync-ts` for transport, auth, Nigori and password entities; the Vault record contract and the 25th word live in the extension (`src/brave/`) | Changed 2026-11-30 from "extended upstream": custom endpoints already work through `serverUrl`, and Android also keeps the record contract in its app layer, not in its Brave client. Upstream gets only general fixes |
 | Nostr | `nostr-tools` | NIP-44, NIP-42, event signing |
+| Order of hands-on testing | Build M3's basic features first, then do the checks that need the user (M1's manual check, the Android round trip, a real webcam, Recover against a real backup) together | Decided 2026-12-03. Wiring the Vault Key backup runs still waits for the Android round trip, because a wired run writes to the production servers |
+| Create New Key before the Vault Key is backed up | Refused, as on Android: creation needs the Vault Key's backup quorum | Android's `SetupService.addKey` checks `setupComplete`. Until backup runs are wired, only Recover VaultKey saves quorum, so a pasted or scanned Vault Key cannot create keys yet. Decided 2026-12-03 |
 | DNS fallback | None | `brave-sync-ts` can bypass a blocking OS resolver in Node.js. The extension does not need it: since `v1.0.5` the library's `browser` field swaps that code for a stub in our build, so a DNS failure is reported as a network error. Decided 2026-12-03 |
 
 ## 3. Scope
@@ -119,7 +121,7 @@ flowchart TD
 | Android component | Extension source | Work needed |
 | --- | --- | --- |
 | `SshKeyCodec` parse (bcrypt_pbkdf, AES-256-CTR) | `meltify-ts` `parseEncryptedOpenSSHKey`, wrapped by `src/crypto/ssh-key.ts` `parseVaultKey` | Optional `rounds` range added upstream (`meltify-ts` branch `feat/kdf-rounds-bounds`, not yet released); `parseVaultKey` applies 128–8192. Still to confirm: the seed/public-key binding check matches Android |
-| `SshKeyCodec.generateEncrypted` | `meltify-ts` `marshalOpenSSHEd25519Key` | Already takes a `rounds` option (round trip at 128 passes the harness). Upstream: `createdAt` comment; confirm padding and check ints match Android |
+| `SshKeyCodec.generateEncrypted` | `meltify-ts` `marshalOpenSSHEd25519Key`, called by `src/keys/key-service.ts` | Done (2026-12-03): 128 rounds and the `createdAt` comment through the existing `rounds` and `comment` options, no upstream change. Same layout as Android (random check ints, 1, 2, 3… padding). One difference: Android adds a full 16-byte block when the private section is already aligned and meltify adds none, but a new key's section is 131 bytes plus its 16-digit ID comment (147), never aligned, so both pad identically. Still to confirm by the M3 gate's Android round trip |
 | `Seedify.toMnemonic` | `meltify-ts` `mnemonic24FromSeed` | None expected; verify with golden vectors |
 | NIP-06 Nostr identity | `meltify-ts` `nostrKeysFromMnemonic` | None expected |
 | `vkbckp` backup seed | `meltify-ts` `deriveSubaccountSeed(seed, 'vkbckp')` | None; same `SHA256(SHA256(label) \|\| seed)` |
@@ -128,7 +130,8 @@ flowchart TD
 | `VaultKeyPassphrasePolicy`, `PassphraseStrengthChecker` | `zxcvbn` 4.4.2, wrapped by `src/onboarding/passphrase-policy.ts` | Done (2026-12-02): 12-character floor, score 3, product terms, inputs over 256 characters score 0. Android's own test cases pass. The preview shows score, crack time and zxcvbn's advice, but not Android's per-match details sheet |
 | `KeyConsolidationEngine` | New TypeScript module | Port the serial index → restore → backup → verify loop, one mutex, quorum rule |
 | `RemoteOperationPrecondition` | New module | See Architecture |
-| `newKeyCreatedAt`, `KeyService.nextCreatedAt` | New module | Microseconds plus random 1–999 tail, monotonic guard against stored IDs |
+| `newKeyCreatedAt`, `KeyService.nextCreatedAt` | `src/keys/key-id.ts` | Done (2026-12-03): microseconds plus random 1–999 tail, monotonic guard against stored IDs |
+| `KeyService` (list, create, name rules, 99-key ceiling) | `src/keys/key-service.ts`, `src/keys/key-name.ts`, `src/storage/associated-keys.ts` | List and create done (2026-12-03); Android's own name cases pass |
 | QR intake (`ImportedKeyValidation`) | `jsQR` 1.4.0 (`src/onboarding/qr-decode.ts`; see Decisions) | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste: `src/onboarding/imported-key.ts` (done 2026-12-02 for Paste, 2026-12-03 for QR) |
 | Compose UI | Preact | Full-tab app plus popup |
 
@@ -204,9 +207,11 @@ No dates yet. Each milestone ends with its gate.
     - [x] Keep `brave-sync-ts`'s Node-only DNS fallback out of the worker (2026-12-03, [backup spike](backup-spike.md#still-open)). Fixed upstream in PR #12, released as `v1.0.5`: the Node.js tier moved to its own module, which the package's `browser` field swaps for a stub, so an esbuild browser bundle of the Brave reader has no dynamic imports left. The extension is pinned to `v1.0.5`; unit, live and browser tests pass against it. `npm run build` also fails if `service-worker.js` ever contains a dynamic `import()`, which MV3 workers reject.
     - Gate: a Vault set up on Android opens in the extension by all three paths.
 4. **M3 – Keys**
-    - Key list, details, public key and fingerprint.
-    - Create associated key.
-    - Clipboard and QR export.
+    - [x] Key list, details, public key and fingerprint (2026-12-03): one `keys_<createdAt>` record per key; public key, fingerprint and rounds read from the container header without the passphrase; Copy for the public key and fingerprint. Checked in automated browser tests ([architecture](architecture.md#associated-keys)).
+    - [x] Create associated key (2026-12-03): Android's ID scheme, name rules and 99-key ceiling, encrypted with the re-entered Vault Key passphrase, refused until the Vault Key's backup has quorum. Not backed up remotely yet (M4).
+    - [ ] Clipboard and QR export, passphrase-gated, with the clipboard cleared after 60 s (offscreen document).
+    - [ ] Android's mandatory local backup after creating a key (export, then paste it back to confirm).
+    - [ ] Popup: copy a key's public key.
     - Gate: a key created in the extension restores on Android, and the reverse.
 5. **M4 – Backups**
     - Consolidation engine, automatic restore, status, pending retry.

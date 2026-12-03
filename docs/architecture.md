@@ -1,6 +1,6 @@
 # Architecture
 
-How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell) plus M2's Paste VaultKey.
+How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and backup parts (backup runs not wired yet), and M3's key list, details and Create New Key.
 
 ## Building and sideloading
 
@@ -23,6 +23,9 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests), the stored Vault Key record and its backup status |
 | `src/messages.ts` | Request, response and broadcast types between pages and the worker, and request validation |
 | `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
+| `src/ui/app/keys.tsx` | The unlocked app: key list, key details and Create New Key (see "Associated keys") |
+| `src/keys/` | Associated keys in the worker: `key-service.ts` (list, create), `key-id.ts` (creation IDs), `key-name.ts` (name rules), `public-info.ts` (public key, fingerprint and rounds read without the passphrase) |
+| `src/storage/associated-keys.ts` | The stored associated-key records |
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
 | `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
 | `src/backup/nostr-vault-key-writer.ts`, `src/nostr/relay-publish.ts` | Writing the Vault Key record to one relay (see below). Not called yet |
@@ -49,6 +52,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | --- | --- | --- |
 | `chrome.storage.local` | `vaultKey` | `{ version: 1, container, fingerprint }`: the passphrase-encrypted OpenSSH Vault Key and its `SHA256:` fingerprint. Setup stores the container as one line of standard Base64, the form Android stores; reading accepts any text form `toOpenSshPem` accepts. Validated on every read (`src/storage/vault-key-record.ts`) |
 | `chrome.storage.local` | `vaultKeyBackup` | Written by Recover VaultKey (quorum reached, no run yet); backup runs are not called yet. `{ version: 1, fingerprint, quorumReached, lastRunAt, sources }`: the Vault Key's backup status, per Android source ID `present` or `failed` with the failed stage and times, never error messages (`src/storage/vault-key-backup-status.ts`) |
+| `chrome.storage.local` | `keys_<createdAt>` | One per associated key: `{ version: 1, createdAt, container, keyName }`, Android's `Key` model. The container is one line of Base64; the name is `null` only for a restored key without one. Nothing derived from the seed is stored. Validated on every read; a damaged record is left out of the list and counted (`src/storage/associated-keys.ts`) |
 | `chrome.storage.session` | `session` | `{ passphrase, unlockedAt, lastActivityAt }` while unlocked. Memory only; cleared when the browser exits or the extension reloads; kept across service-worker restarts |
 
 Nothing else is stored. `chrome.storage.session` uses Chrome's default access level, so only extension pages and the worker can read it; the pages never do.
@@ -67,6 +71,25 @@ The service worker owns the session. Its rules come from the plan ("Session and 
 - **Serialization:** inside one worker instance, state changes run one at a time, so an idle lock cannot interleave with an unlock that is still decrypting.
 
 The page keeps the passphrase only for the unlock call and clears the field whatever the outcome. JavaScript strings cannot be zeroed, so the passphrase in the request and in session storage is released to the garbage collector rather than wiped. This is an inherent limit of the platform.
+
+## Associated keys
+
+The unlocked app opens on **Keys** (`src/ui/app/keys.tsx`), following Android's `KeysListScreen`, `KeyCard`, `KeyDetailScreen` and `NewKeyScreen`. Pages send `list-keys` and `create-key`. The worker answers only while unlocked, inside the session's serialized queue (`SessionManager.whileUnlocked`), so a lock cannot land halfway through a request. Pages receive public data only (`KeySummary`); the encrypted container never leaves the worker.
+
+**List and details.** Newest first, as on Android. Each card shows the name (nothing for a restored key without one, never an identifier in its place), the creation ID in groups of four digits, and the creation date. Details add the SSH public key line (`ssh-ed25519 …`, no comment) and the `SHA256:` fingerprint, each with a Copy button, and the KDF rounds. These are read from the container's unencrypted header (`src/keys/public-info.ts`, mirroring `SshKeyCodec.publicKeyFromEncryptedPrivateKey`), without the passphrase, and are never stored. A header that cannot be read shows "Unavailable", as on Android. Copying public values uses the page's clipboard directly and is not cleared.
+
+**Create New Key** (`KeyService.createKey`), Android's `KeyService.createAssociatedKey` and `SetupService.addKey`:
+
+1. The Vault Key's backup must have reached quorum (`vaultKeyBackup` for this fingerprint). Otherwise the button is off with an explanation, and the worker refuses `vault-key-backup-pending`. This keeps Android's rule that no key is created on a device whose Vault Key is not backed up. Today only Recover VaultKey saves quorum, because backup runs are not wired yet. Android checks this last, after generating the key; the extension checks it first, to skip bcrypt work it would throw away.
+2. The Vault Key passphrase, entered again as on Android, must decrypt the stored Vault Key to the recorded fingerprint.
+3. The name is trimmed and must be 3–128 characters and not contain "vault" in any spelling (`src/keys/key-name.ts`, Android's `containsReservedKeyNameTerm`: NFKC, letters only, lowercase, walked per UTF-16 unit as Kotlin does).
+4. At most 99 keys (restored keys will be exempt, as on Android).
+5. The creation ID is wall-clock microseconds with a random 1–999 tail (Android's `newKeyCreatedAt`), and always above every stored ID. Android guards with a per-process counter; the worker restarts too often for that, so stored IDs are the guard.
+6. A fresh seed from `crypto.getRandomValues` is marshalled by `meltify-ts` as Android's `generateEncrypted` does: `aes256-ctr`, bcrypt at 128 rounds, the creation ID in decimal as the comment, encrypted with the Vault Key passphrase. The seed is wiped. The record is stored, never over an existing ID.
+
+The page then shows the new key's details.
+
+**Not done yet, unlike Android:** the new key is not backed up to the relays and Brave Sync (associated-key writers and the consolidation engine, M4), and Android's mandatory local backup after creation (export, then paste back to confirm) is not built yet (M3, with export). Until then a created key exists only in this browser profile.
 
 ## Clock and network check
 

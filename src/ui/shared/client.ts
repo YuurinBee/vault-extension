@@ -2,8 +2,9 @@
  * Page-side helpers for talking to the service worker.
  */
 import { useEffect, useState } from 'preact/hooks';
-import type { ImportFailure, RecoverFailure, Request, Response, StateChangedMessage, UnlockFailure, VaultState } from '../../messages.js';
+import type { ImportFailure, KeyFailure, RecoverFailure, Request, Response, StateChangedMessage, UnlockFailure, VaultState } from '../../messages.js';
 import { MAX_BCRYPT_ROUNDS, MIN_BCRYPT_ROUNDS } from '../../crypto/ssh-key.js';
+import { MAX_ASSOCIATED_KEYS, MAX_KEY_NAME_LENGTH, MIN_KEY_NAME_LENGTH } from '../../keys/key-name.js';
 
 export function send(request: Request): Promise<Response> {
   return chrome.runtime.sendMessage<Request, Response>(request);
@@ -68,7 +69,7 @@ export function useActivityReporting(unlocked: boolean): void {
 }
 
 /** User-facing text for a refused unlock or setup. Wording follows Android's strings where one exists. */
-export function describeFailure(failure: UnlockFailure | ImportFailure | RecoverFailure): string {
+export function describeFailure(failure: UnlockFailure | ImportFailure | RecoverFailure | KeyFailure): string {
   switch (failure.code) {
     case 'empty-passphrase':
       return 'Enter your Vault Key passphrase.';
@@ -101,5 +102,16 @@ export function describeFailure(failure: UnlockFailure | ImportFailure | Recover
       return 'A VaultKey backup was found for these Secret Combinations, but it does not belong to them. Check the Secret Combinations, or confirm the backup was not overwritten.';
     case 'no-usable-copy':
       return 'Unable to recover VaultKey. Check your Secret Combinations and passphrase, then try again.';
+    // Associated keys, with Android's wording (`KeyService`, `SetupService.addKey`).
+    case 'locked':
+      return 'Vault is locked. Unlock it and try again.';
+    case 'vault-key-backup-pending':
+      return 'Your Vault Key is not backed up yet. Keys can be created once its backup is complete.';
+    case 'invalid-key-name':
+      return failure.reason === 'length'
+        ? `Key name must be between ${MIN_KEY_NAME_LENGTH} and ${MAX_KEY_NAME_LENGTH} characters.`
+        : 'Key name cannot contain "vault".';
+    case 'key-limit':
+      return `You can create up to ${MAX_ASSOCIATED_KEYS} associated keys.`;
   }
 }

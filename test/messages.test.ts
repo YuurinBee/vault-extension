@@ -6,6 +6,8 @@ describe('parseRequest', () => {
     { type: 'get-state' },
     { type: 'lock' },
     { type: 'activity' },
+    { type: 'list-keys' },
+    { type: 'create-key', keyName: 'Work key', passphrase: 'p' },
     { type: 'unlock', passphrase: 'p' },
     { type: 'import-vault-key', keyText: 'k', passphrase: 'p' },
     // Range and checksum are the worker's check, so any 24 integers parse.
@@ -31,6 +33,9 @@ describe('parseRequest', () => {
     { type: 'recover-vault-key', combinations: [...Array<number>(23).fill(1), '1'], passphrase: 'p' },
     { type: 'recover-vault-key', combinations: Array<number>(24).fill(1) },
     { type: 'recover-vault-key', combinations: 'abandon', passphrase: 'p' },
+    { type: 'create-key', passphrase: 'p' },
+    { type: 'create-key', keyName: 'Work key' },
+    { type: 'create-key', keyName: 7, passphrase: 'p' },
   ])(
     'rejects %o',
     (message) => {

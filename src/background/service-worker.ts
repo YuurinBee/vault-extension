@@ -8,6 +8,7 @@
  * worker.
  */
 import { parseRequest, type Response, type StateChangedMessage, type VaultState } from '../messages.js';
+import { KeyService } from '../keys/key-service.js';
 import { SessionManager } from '../session/session.js';
 
 const IDLE_ALARM = 'idle-lock';
@@ -31,6 +32,8 @@ const sessionManager = new SessionManager({
     chrome.runtime.sendMessage(message).catch(() => undefined);
   },
 });
+
+const keyService = new KeyService({ local: chrome.storage.local, session: sessionManager, now: () => Date.now() });
 
 chrome.runtime.onStartup.addListener(() => {
   void sessionManager.onBrowserStartup();
@@ -64,6 +67,14 @@ async function handle(message: unknown): Promise<Response> {
       return { ok: true, state: await sessionManager.lock() };
     case 'activity':
       return { ok: true, state: await sessionManager.recordActivity() };
+    case 'list-keys': {
+      const result = await keyService.listKeys();
+      return result.ok ? { ok: true, state: result.state, keyList: result.value } : result;
+    }
+    case 'create-key': {
+      const result = await keyService.createKey(request.keyName, request.passphrase);
+      return result.ok ? { ok: true, state: result.state, key: result.value } : result;
+    }
   }
 }
 

@@ -111,7 +111,7 @@ describe('session across restarts (M1 gate)', () => {
   it('unlocks through the UI, keeping the passphrase only in session storage', async () => {
     const page = await openApp();
     await unlockThroughUi(page, ENCRYPTED_FIXTURE_PASSPHRASE);
-    await expect.poll(() => page.getByRole('heading', { name: 'Unlocked' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
 
     const worker = await serviceWorker();
     const stored = await worker.evaluate(async () => ({
@@ -142,7 +142,7 @@ describe('session across restarts (M1 gate)', () => {
 
   it('locks from the popup, and the open app tab follows', async () => {
     const app = await openApp();
-    await expect.poll(() => app.getByRole('heading', { name: 'Unlocked' }).isVisible()).toBe(true);
+    await expect.poll(() => app.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
     const popup = await context.newPage();
     await popup.goto(await extensionUrl('popup.html'));
     await expect.poll(() => popup.locator('.status').textContent()).toBe('Unlocked');
@@ -158,7 +158,7 @@ describe('session across restarts (M1 gate)', () => {
   it('locks once 5 minutes pass without use, even after a worker restart', async () => {
     const page = await openApp();
     await unlockThroughUi(page, ENCRYPTED_FIXTURE_PASSPHRASE);
-    await expect.poll(() => page.getByRole('heading', { name: 'Unlocked' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
     // Waiting 5 real minutes is too slow for a test, so move the last activity back.
     await (await serviceWorker()).evaluate(async (key) => {
       const { [key]: session } = await chrome.storage.session.get(key);
@@ -173,7 +173,7 @@ describe('session across restarts (M1 gate)', () => {
   it('is locked after a browser restart, with the Vault Key still stored', async () => {
     const page = await openApp();
     await unlockThroughUi(page, ENCRYPTED_FIXTURE_PASSPHRASE);
-    await expect.poll(() => page.getByRole('heading', { name: 'Unlocked' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
 
     await context.close();
     context = await launch();
@@ -183,7 +183,7 @@ describe('session across restarts (M1 gate)', () => {
 
     // And it unlocks again normally.
     await unlockThroughUi(reopened, ENCRYPTED_FIXTURE_PASSPHRASE);
-    await expect.poll(() => reopened.getByRole('heading', { name: 'Unlocked' }).isVisible()).toBe(true);
+    await expect.poll(() => reopened.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
     await reopened.close();
   });
 });

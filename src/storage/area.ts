@@ -6,7 +6,8 @@
  * browser. `chrome.storage.local` and `chrome.storage.session` satisfy it as-is.
  */
 export interface StorageArea {
-  get(keys: string | string[]): Promise<Record<string, unknown>>;
+  /** `null` reads every stored item, as in `chrome.storage`. */
+  get(keys: string | string[] | null): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
   remove(keys: string | string[]): Promise<void>;
   clear(): Promise<void>;
@@ -22,9 +23,9 @@ export interface StorageArea {
 export class MemoryStorageArea implements StorageArea {
   readonly data = new Map<string, unknown>();
 
-  async get(keys: string | string[]): Promise<Record<string, unknown>> {
+  async get(keys: string | string[] | null): Promise<Record<string, unknown>> {
     const result: Record<string, unknown> = {};
-    for (const key of typeof keys === 'string' ? [keys] : keys) {
+    for (const key of keys === null ? [...this.data.keys()] : typeof keys === 'string' ? [keys] : keys) {
       if (this.data.has(key)) result[key] = structuredClone(this.data.get(key));
     }
     return result;

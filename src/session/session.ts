@@ -23,7 +23,7 @@ import { mnemonicFromSecretCombinations } from '../backup/identities.js';
 import { recoverVaultKeyFromBackups, type RecoveryResult } from '../backup/vault-key-recovery.js';
 import { markVaultKeyRecovered } from '../storage/vault-key-backup-status.js';
 import type { StorageArea } from '../storage/area.js';
-import { CorruptVaultKeyRecordError, readVaultKeyRecord, writeVaultKeyRecord } from '../storage/vault-key-record.js';
+import { CorruptVaultKeyRecordError, readVaultKeyRecord, writeVaultKeyRecord, type VaultKeyRecord } from '../storage/vault-key-record.js';
 import { parseVaultKey } from '../crypto/ssh-key.js';
 import { validateImportedVaultKey } from '../onboarding/imported-key.js';
 import { isPassphraseAcceptable } from '../onboarding/passphrase-policy.js';
@@ -245,6 +245,27 @@ export class SessionManager {
       // a backup run is due to check every source (Android's behavior).
       await markVaultKeyRecovered(this.deps.local, found.fingerprint);
       return { ok: true, state: await this.startSession(found.fingerprint, passphrase) } as RecoverResult;
+    });
+  }
+
+  /**
+   * Runs `task` only while the session is unlocked, inside the serialized
+   * queue, so an idle lock or a lock request cannot happen halfway through it.
+   * Returns `null` as the value when the session is not unlocked (the task
+   * does not run). The passphrase is the one proven at unlock; the task must
+   * not keep it.
+   */
+  whileUnlocked<T>(
+    task: (unlocked: { state: Extract<VaultState, { status: 'unlocked' }>; passphrase: string; vaultKey: VaultKeyRecord }) => Promise<T>,
+  ): Promise<{ state: VaultState; value: T | null }> {
+    return this.serialized(async () => {
+      const state = await this.currentState();
+      if (state.status !== 'unlocked') return { state, value: null };
+      const session = await this.readSession();
+      const vaultKey = await readVaultKeyRecord(this.deps.local);
+      // `currentState` just found both; a null here would mean storage changed underneath.
+      if (session === null || vaultKey === null) return { state: await this.lockNow(), value: null };
+      return { state, value: await task({ state, passphrase: session.passphrase, vaultKey }) };
     });
   }
 
