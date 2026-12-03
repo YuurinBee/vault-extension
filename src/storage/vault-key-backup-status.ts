@@ -35,8 +35,8 @@ export interface VaultKeyBackupStatus {
   /** `SHA256:` fingerprint of the Vault Key this status describes. */
   fingerprint: string;
   quorumReached: boolean;
-  /** Start of the last completed run (ms since the epoch). */
-  lastRunAt: number;
+  /** Start of the last completed run (ms since the epoch); `null` before the first run. */
+  lastRunAt: number | null;
   /** By Android source ID. */
   sources: Record<string, SourceBackupStatus>;
 }
@@ -71,7 +71,7 @@ export function parseVaultKeyBackupStatus(value: unknown): VaultKeyBackupStatus 
   if (typeof value !== 'object' || value === null) return null;
   const s = value as Record<string, unknown>;
   if (s.version !== 1 || typeof s.fingerprint !== 'string' || !s.fingerprint.startsWith('SHA256:')) return null;
-  if (typeof s.quorumReached !== 'boolean' || !isTime(s.lastRunAt)) return null;
+  if (typeof s.quorumReached !== 'boolean' || !(s.lastRunAt === null || isTime(s.lastRunAt))) return null;
   if (typeof s.sources !== 'object' || s.sources === null || Array.isArray(s.sources)) return null;
   const sources: Record<string, SourceBackupStatus> = {};
   for (const [id, entry] of Object.entries(s.sources)) {
@@ -102,7 +102,20 @@ export function pendingSourceIds(status: VaultKeyBackupStatus): string[] {
  */
 export function isVaultKeyBackupDue(status: VaultKeyBackupStatus | null, now: number): boolean {
   if (status === null || !status.quorumReached || pendingSourceIds(status).length > 0) return true;
-  return now - status.lastRunAt >= VAULT_KEY_BACKUP_FRESHNESS_MS;
+  return status.lastRunAt === null || now - status.lastRunAt >= VAULT_KEY_BACKUP_FRESHNESS_MS;
+}
+
+/**
+ * Saves the status of a Vault Key that Recover VaultKey just read from a
+ * backup. As on Android (`VaultKeyRecoveryService.recover`), quorum counts as
+ * reached: the copy was just read from a source. No run has happened, so a
+ * run is due at once, the way Android schedules consolidation after recovery
+ * to check every source.
+ */
+export async function markVaultKeyRecovered(local: StorageArea, fingerprint: string): Promise<VaultKeyBackupStatus> {
+  const status: VaultKeyBackupStatus = { version: 1, fingerprint, quorumReached: true, lastRunAt: null, sources: {} };
+  await local.set({ [VAULT_KEY_BACKUP_STATUS_KEY]: status });
+  return status;
 }
 
 /**

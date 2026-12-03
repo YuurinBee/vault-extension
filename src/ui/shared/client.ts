@@ -2,7 +2,7 @@
  * Page-side helpers for talking to the service worker.
  */
 import { useEffect, useState } from 'preact/hooks';
-import type { ImportFailure, Request, Response, StateChangedMessage, UnlockFailure, VaultState } from '../../messages.js';
+import type { ImportFailure, RecoverFailure, Request, Response, StateChangedMessage, UnlockFailure, VaultState } from '../../messages.js';
 import { MAX_BCRYPT_ROUNDS, MIN_BCRYPT_ROUNDS } from '../../crypto/ssh-key.js';
 
 export function send(request: Request): Promise<Response> {
@@ -68,7 +68,7 @@ export function useActivityReporting(unlocked: boolean): void {
 }
 
 /** User-facing text for a refused unlock or setup. Wording follows Android's strings where one exists. */
-export function describeFailure(failure: UnlockFailure | ImportFailure): string {
+export function describeFailure(failure: UnlockFailure | ImportFailure | RecoverFailure): string {
   switch (failure.code) {
     case 'empty-passphrase':
       return 'Enter your Vault Key passphrase.';
@@ -90,5 +90,16 @@ export function describeFailure(failure: UnlockFailure | ImportFailure): string 
       return 'This is not a supported encrypted Ed25519 OpenSSH private key.';
     case 'weak-passphrase':
       return 'This passphrase does not meet the length and strength rules, so Vault cannot accept it.';
+    // Recover VaultKey, with Android's wording (`VaultKeyRecoveryService`, `RecoverVaultKeyViewModel`).
+    case 'invalid-combinations':
+      return 'These Secret Combinations are not valid. Check every value and try again.';
+    case 'backup-not-found':
+      return 'No VaultKey backup was found for these Secret Combinations.';
+    case 'sources-unreachable':
+      return 'Vault could not reach a backup source. Check your connection and try again.';
+    case 'backup-not-owned':
+      return 'A VaultKey backup was found for these Secret Combinations, but it does not belong to them. Check the Secret Combinations, or confirm the backup was not overwritten.';
+    case 'no-usable-copy':
+      return 'Unable to recover VaultKey. Check your Secret Combinations and passphrase, then try again.';
   }
 }

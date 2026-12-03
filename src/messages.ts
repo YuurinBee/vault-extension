@@ -3,9 +3,10 @@
  *
  * The service worker owns the session. Pages ask it for the current state and
  * send setup, unlock, lock and activity requests; the passphrase travels only
- * in the `import-vault-key` and `unlock` requests and never comes back in a
+ * in the `import-vault-key`, `recover-vault-key` and `unlock` requests and never comes back in a
  * response.
  */
+import type { RecoveryFailure } from './backup/vault-key-recovery.js';
 import type { ImportedKeyError } from './onboarding/imported-key.js';
 
 /** What a page may show. Contains public data only. */
@@ -37,10 +38,24 @@ export type ImportFailure =
   | { code: 'weak-passphrase' }
   | { code: 'wrong-passphrase' };
 
+/** Why Recover VaultKey was refused or found nothing usable. */
+export type RecoverFailure =
+  /** This browser already has a Vault Key; setup never replaces one. */
+  | { code: 'vault-exists' }
+  /** A value outside 1–2048, or the 24 values fail the BIP-39 checksum. */
+  | { code: 'invalid-combinations' }
+  | { code: 'weak-passphrase' }
+  | RecoveryFailure;
+
+/** Number of Secret Combination values (Android's 8 rows of 3). */
+export const SECRET_COMBINATION_COUNT = 24;
+
 export type Request =
   | { type: 'get-state' }
   /** Paste VaultKey: store this encrypted key and unlock with its passphrase. */
   | { type: 'import-vault-key'; keyText: string; passphrase: string }
+  /** Recover VaultKey: find the Vault Key's backup from the Secret Combinations and unlock it. */
+  | { type: 'recover-vault-key'; combinations: number[]; passphrase: string }
   | { type: 'unlock'; passphrase: string }
   | { type: 'lock' }
   /** Sent by pages on user input while unlocked, throttled; resets the idle timer. */
@@ -48,7 +63,7 @@ export type Request =
 
 export type Response =
   | { ok: true; state: VaultState }
-  | { ok: false; failure: UnlockFailure | ImportFailure; state: VaultState }
+  | { ok: false; failure: UnlockFailure | ImportFailure | RecoverFailure; state: VaultState }
   | { ok: false; error: 'bad-request' | 'internal' };
 
 /** Broadcast by the service worker to every open page after a setup, lock or unlock. */
@@ -76,6 +91,14 @@ export function parseRequest(message: unknown): Request | null {
     case 'import-vault-key': {
       const { keyText, passphrase } = message as { keyText?: unknown; passphrase?: unknown };
       return typeof keyText === 'string' && typeof passphrase === 'string' ? { type, keyText, passphrase } : null;
+    }
+    case 'recover-vault-key': {
+      // Only the shape is checked here; the range and checksum are the
+      // worker's check, which reports them as `invalid-combinations`.
+      const { combinations, passphrase } = message as { combinations?: unknown; passphrase?: unknown };
+      if (typeof passphrase !== 'string' || !Array.isArray(combinations)) return null;
+      if (combinations.length !== SECRET_COMBINATION_COUNT || !combinations.every(Number.isSafeInteger)) return null;
+      return { type, combinations: [...(combinations as number[])], passphrase };
     }
     default:
       return null;

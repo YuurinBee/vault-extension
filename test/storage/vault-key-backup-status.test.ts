@@ -7,6 +7,7 @@ import type { VaultKeyBackupRun } from '../../src/backup/vault-key-backup.js';
 import { MemoryStorageArea } from '../../src/storage/area.js';
 import {
   isVaultKeyBackupDue,
+  markVaultKeyRecovered,
   parseVaultKeyBackupStatus,
   pendingSourceIds,
   readVaultKeyBackupStatus,
@@ -95,6 +96,17 @@ describe('Vault Key backup status', () => {
     const clean = await recordVaultKeyBackupRun(local, FP, completed(0));
     expect(isVaultKeyBackupDue(clean, HOUR - 1)).toBe(false);
     expect(isVaultKeyBackupDue(clean, HOUR)).toBe(true);
+  });
+
+  it('marks a recovered Vault Key as at quorum with a run due at once', async () => {
+    const local = new MemoryStorageArea();
+    const status = await markVaultKeyRecovered(local, FP);
+    expect(status).toEqual({ version: 1, fingerprint: FP, quorumReached: true, lastRunAt: null, sources: {} });
+    expect(await readVaultKeyBackupStatus(local, FP)).toEqual(status);
+    expect(isVaultKeyBackupDue(status, 0)).toBe(true);
+    // The first run after recovery keeps quorum even if it reaches no source.
+    const after = await recordVaultKeyBackupRun(local, FP, completed(1000, ['r1', 'r2', 'b1', 'b2'], false));
+    expect(after!.quorumReached).toBe(true);
   });
 
   it.each([

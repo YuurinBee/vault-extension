@@ -109,7 +109,7 @@ flowchart TD
 
 ### Manifest permissions
 
-`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission. Each permission is added with the feature that needs it: the manifest (`extension/manifest.json`) has `storage`, `alarms` and, since 2026-12-03, host permissions for the two time-source URLs.
+`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission. Each permission is added with the feature that needs it: the manifest (`extension/manifest.json`) has `storage`, `alarms` and, since 2026-12-03, host permissions for the two time-source URLs and the two litesync endpoints.
 
 ## 5. Code reuse
 
@@ -190,7 +190,7 @@ No dates yet. Each milestone ends with its gate.
     - Gate: locks and unlocks correctly across browser restarts and service-worker restarts. **Met in automated tests on 2026-11-30** (`test/e2e/session.test.ts`, Playwright Chromium 1255, headless).
 3. **M2 – Onboarding**
     - [x] Paste VaultKey (2026-12-02): two-step setup screen, key checked before the passphrase, the worker re-checks everything, stores the container and starts an unlocked session. Not yet backed up remotely: Android backs up during setup, and the extension will once the backup writer lands (below).
-    - [ ] Recover VaultKey.
+    - [x] Recover VaultKey (2026-12-03): Get started offers it next to Paste VaultKey. 8 rows of 3 values, checked for range and checksum; the passphrase policy; then every relay and Brave server is read and the first copy that decrypts **and** re-derives the entered words is stored and unlocked, with Android's outcomes and messages. Tested over fakes and in the browser up to the first network request; not yet run against a real Android backup. Adds the two litesync host permissions.
     - [ ] Login with QR Code.
     - [x] Passphrase policy and strength preview (2026-12-02).
     - [ ] Vault Key backup with quorum and clock check, including for a Vault Key pasted before the writer existed.

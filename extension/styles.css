@@ -47,3 +47,11 @@ textarea { font: 0.85rem ui-monospace, monospace; padding: 0.5rem; border: 1px s
 .requirements { list-style: none; margin: 0; padding: 0; }
 .requirements .met { color: var(--fg); }
 .requirements .unmet { color: var(--muted); }
+.choices { display: grid; gap: 0.25rem; }
+.choices button { margin-top: 0.5rem; }
+/* Recover VaultKey: 8 rows of 3 numbers, like the written-down combinations. */
+.combinations { display: grid; gap: 0.4rem; }
+.combination-row { display: grid; grid-template-columns: 2rem repeat(3, 5.5rem); gap: 0.5rem; align-items: center; }
+.combination-label { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.combination-row input { text-align: center; font-variant-numeric: tabular-nums; }
+input[aria-invalid="true"] { border-color: var(--error); }

@@ -15,5 +15,12 @@ export default defineConfig({
     // Unlocking runs bcrypt (128 rounds) in the worker, which can take several
     // seconds; the 1 s default would fail before the UI updates.
     expect: { poll: { timeout: 30_000 } },
+    server: {
+      deps: {
+        // Some tests import constants from modules that reach brave-sync-ts;
+        // same workaround and removal condition as in vitest.config.ts.
+        inline: ['brave-sync-ts'],
+      },
+    },
   },
 });

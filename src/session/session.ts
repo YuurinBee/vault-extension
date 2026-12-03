@@ -18,7 +18,10 @@
  * tested in Node; `src/background/service-worker.ts` wires it to Chrome.
  */
 import { KeyParseError, PassphraseRequiredError, sshFingerprintSha256, UnsupportedKdfRoundsError } from 'meltify-ts';
-import type { ImportFailure, UnlockFailure, VaultState } from '../messages.js';
+import type { ImportFailure, RecoverFailure, UnlockFailure, VaultState } from '../messages.js';
+import { mnemonicFromSecretCombinations } from '../backup/identities.js';
+import { recoverVaultKeyFromBackups, type RecoveryResult } from '../backup/vault-key-recovery.js';
+import { markVaultKeyRecovered } from '../storage/vault-key-backup-status.js';
 import type { StorageArea } from '../storage/area.js';
 import { CorruptVaultKeyRecordError, readVaultKeyRecord, writeVaultKeyRecord } from '../storage/vault-key-record.js';
 import { parseVaultKey } from '../crypto/ssh-key.js';
@@ -52,10 +55,16 @@ export interface SessionDeps {
    * unit tests can skip bcrypt; production uses `fingerprintOfVaultKey`.
    */
   decryptFingerprint?(container: string, passphrase: string): string;
+  /**
+   * Recover VaultKey's network lookup and ownership check. Injected so unit
+   * tests need no network; production uses `recoverVaultKeyFromBackups`.
+   */
+  recoverFromBackups?(mnemonic: string, passphrase: string): Promise<RecoveryResult>;
 }
 
 export type UnlockResult = { ok: true; state: VaultState } | { ok: false; failure: UnlockFailure; state: VaultState };
 export type ImportResult = { ok: true; state: VaultState } | { ok: false; failure: ImportFailure; state: VaultState };
+export type RecoverResult = { ok: true; state: VaultState } | { ok: false; failure: RecoverFailure; state: VaultState };
 
 /** Production `decryptFingerprint`: Android's work-factor band applies. */
 export function fingerprintOfVaultKey(container: string, passphrase: string): string {
@@ -76,12 +85,15 @@ function parseStoredSession(value: unknown): StoredSession | null {
 
 export class SessionManager {
   private readonly decryptFingerprint: (container: string, passphrase: string) => string;
+  private readonly recoverFromBackups: (mnemonic: string, passphrase: string) => Promise<RecoveryResult>;
   // Serializes state changes within this worker instance, so an idle lock
   // cannot interleave with an unlock that is still decrypting.
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly deps: SessionDeps) {
     this.decryptFingerprint = deps.decryptFingerprint ?? fingerprintOfVaultKey;
+    this.recoverFromBackups =
+      deps.recoverFromBackups ?? ((mnemonic, passphrase) => recoverVaultKeyFromBackups(mnemonic, passphrase, { now: deps.now }));
   }
 
   private serialized<T>(task: () => Promise<T>): Promise<T> {
@@ -188,6 +200,62 @@ export class SessionManager {
       await writeVaultKeyRecord(this.deps.local, { version: 1, container: key.container, fingerprint });
       return { ok: true, state: await this.startSession(fingerprint, passphrase) };
     });
+  }
+
+  /**
+   * Recover VaultKey (Android's `RecoverVaultKeyViewModel.recover` and
+   * `VaultKeyRecoveryService.recover`): checks the Secret Combinations and
+   * the passphrase policy, finds the Vault Key's backup, stores it and starts
+   * an unlocked session.
+   *
+   * Order: an existing Vault Key, then the combinations (range and BIP-39
+   * checksum), then the passphrase policy, all before any network work, as on
+   * Android. The lookup can take tens of seconds, so it runs outside the
+   * serialized queue: state requests and the idle lock are never held up by
+   * the network. Storing then runs serialized and checks again that no Vault
+   * Key appeared meanwhile, for example from setup in another tab.
+   */
+  async recoverVaultKey(combinations: number[], passphrase: string): Promise<RecoverResult> {
+    const fail = async (failure: RecoverFailure): Promise<RecoverResult> => ({
+      ok: false,
+      failure,
+      state: await this.getState(),
+    });
+    if (await this.hasUsableVaultKey()) return fail({ code: 'vault-exists' });
+
+    let mnemonic: string;
+    try {
+      mnemonic = mnemonicFromSecretCombinations(combinations.join(' '));
+    } catch {
+      return fail({ code: 'invalid-combinations' });
+    }
+    // The recovered key's passphrase protects copies that leave the device,
+    // so recovery applies the same policy as setup (Android does too).
+    if (!isPassphraseAcceptable(passphrase)) return fail({ code: 'weak-passphrase' });
+
+    const found = await this.recoverFromBackups(mnemonic, passphrase);
+    if (!found.ok) return fail(found.failure);
+
+    return this.serialized(async () => {
+      if (await this.hasUsableVaultKey()) {
+        return { ok: false, failure: { code: 'vault-exists' }, state: await this.currentState() } as RecoverResult;
+      }
+      await writeVaultKeyRecord(this.deps.local, { version: 1, container: found.container, fingerprint: found.fingerprint });
+      // The copy was just read from a backup, so quorum counts as reached and
+      // a backup run is due to check every source (Android's behavior).
+      await markVaultKeyRecovered(this.deps.local, found.fingerprint);
+      return { ok: true, state: await this.startSession(found.fingerprint, passphrase) } as RecoverResult;
+    });
+  }
+
+  /** Whether a valid Vault Key record is stored. An unparseable one does not count. */
+  private async hasUsableVaultKey(): Promise<boolean> {
+    try {
+      return (await readVaultKeyRecord(this.deps.local)) !== null;
+    } catch (error) {
+      if (error instanceof CorruptVaultKeyRecordError) return false;
+      throw error;
+    }
   }
 
   /** Puts the proven passphrase in session storage and arms the idle lock. */

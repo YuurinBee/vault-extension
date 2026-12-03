@@ -27,16 +27,18 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
 | `src/backup/nostr-vault-key-writer.ts`, `src/nostr/relay-publish.ts` | Writing the Vault Key record to one relay (see below). Not called yet |
 | `src/backup/brave-vault-key-writer.ts` | Writing the Vault Key record to one Brave Sync endpoint (see below). Not called yet |
-| `src/backup/vault-key-backup.ts`, `src/storage/vault-key-backup-status.ts` | One Vault Key backup run over the four default sources, the quorum rule, and the saved backup status (see below). Not called yet |
+| `src/backup/vault-key-backup.ts`, `src/storage/vault-key-backup-status.ts` | One Vault Key backup run over the four default sources, the quorum rule, and the saved backup status (see below). The run is not called yet; Recover VaultKey writes the status |
+| `src/backup/vault-key-recovery.ts` | Recover VaultKey's lookup and ownership check (see below) |
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`) |
-| `src/ui/app/setup.tsx` | The setup screen shown when there is no Vault Key |
+| `src/ui/app/setup.tsx`, `src/ui/app/recover.tsx`, `src/ui/app/passphrase-preview.tsx` | Setup when there is no Vault Key: Get started, Paste VaultKey, Recover VaultKey, and the shared passphrase strength preview |
 | `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
 | `spike/` | The throwaway M0 [backup spike](backup-spike.md), built separately with `npm run build:spike` |
 
 ## Manifest
 
-- Permissions: `storage` and `alarms`. Others from the plan (`offscreen`, `clipboardWrite`, litesync host permissions) are added with the features that need them.
+- Permissions: `storage` and `alarms`. Others from the plan (`offscreen`, `clipboardWrite`) are added with the features that need them.
 - Host permissions: `https://www.google.com/generate_204` and `https://www.cloudflare.com/`, the clock check's time sources. Without them the worker cannot read the `Date` header, the check would see every source fail and let backups through as `time-unverifiable`, so `test/manifest.test.ts` fails if either is missing.
+- Host permissions `https://litesync1.zentext.me/litesync/*` and `https://litesync2.nostr.box/litesync/*`, for Recover VaultKey's Brave Sync reads (added 2026-12-03). The servers send no CORS headers, so the worker's `fetch` works only with these; `test/manifest.test.ts` checks both.
 - The toolbar button opens the popup; the popup opens the app tab with `chrome.tabs.create`, which needs no `tabs` permission.
 - Content Security Policy for extension pages: `script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
 - No content scripts, no `web_accessible_resources`, no `externally_connectable`. Only the extension's own pages can message the worker, and the worker checks the sender anyway.
@@ -46,7 +48,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | Area | Key | Contents |
 | --- | --- | --- |
 | `chrome.storage.local` | `vaultKey` | `{ version: 1, container, fingerprint }`: the passphrase-encrypted OpenSSH Vault Key and its `SHA256:` fingerprint. Setup stores the container as one line of standard Base64, the form Android stores; reading accepts any text form `toOpenSshPem` accepts. Validated on every read (`src/storage/vault-key-record.ts`) |
-| `chrome.storage.local` | `vaultKeyBackup` | Defined, not written yet (nothing runs a backup). `{ version: 1, fingerprint, quorumReached, lastRunAt, sources }`: the Vault Key's backup status, per Android source ID `present` or `failed` with the failed stage and times, never error messages (`src/storage/vault-key-backup-status.ts`) |
+| `chrome.storage.local` | `vaultKeyBackup` | Written by Recover VaultKey (quorum reached, no run yet); backup runs are not called yet. `{ version: 1, fingerprint, quorumReached, lastRunAt, sources }`: the Vault Key's backup status, per Android source ID `present` or `failed` with the failed stage and times, never error messages (`src/storage/vault-key-backup-status.ts`) |
 | `chrome.storage.session` | `session` | `{ passphrase, unlockedAt, lastActivityAt }` while unlocked. Memory only; cleared when the browser exits or the extension reloads; kept across service-worker restarts |
 
 Nothing else is stored. `chrome.storage.session` uses Chrome's default access level, so only extension pages and the worker can read it; the pages never do.
@@ -131,7 +133,7 @@ Built and tested over fakes, not called yet (see "Not wired yet" below).
 
 ## Setup: Paste VaultKey
 
-With no Vault Key stored, the app tab shows setup. It follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
+With no Vault Key stored, the app tab shows **Get started**: Paste VaultKey or Recover VaultKey (Login with QR Code comes later in M2). Paste VaultKey follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
 
 1. **Key.** The user pastes the Vault Key copied from the Android app. The page checks the text at once with `validateImportedVaultKey`, without the passphrase. It accepts a PEM block, bare Base64, JSON, or Android's export text with metadata lines. It refuses blank text, an associated key's export (a `label:` line other than `VaultKey`), anything that is not an encrypted Ed25519 `openssh-key-v1` key passing Android's structural checks, and declared work factors outside 128–8192. After a paste the page tries to clear the clipboard and shows a notice if the browser refuses.
 2. **Passphrase.** A preview, debounced by 250 ms and skipped below 12 characters, shows the two rules (12 characters, zxcvbn score 3 or more), the score, the offline crack time and zxcvbn's advice. The preview never decides anything. **Log in** sends `{ type: 'import-vault-key', keyText, passphrase }`.
@@ -146,5 +148,22 @@ The worker (`SessionManager.importVaultKey`) repeats every check, because it is 
 A weak-passphrase refusal keeps the field filled so the preview can explain it. Any other refusal clears it, as on the unlock screen.
 
 **Not done yet, unlike Android:** the pasted Vault Key is not backed up to the relays and Brave Sync. Android backs it up during setup. The Nostr and Brave Sync writers exist; the extension will back it up once the quorum step calls them later in M2 (plan, milestones).
+
+## Setup: Recover VaultKey
+
+Restores the Vault Key from its backup with the 8 Secret Combinations (24 values) and the passphrase, following `VaultKeyRecoveryService` and `RecoverVaultKeyViewModel` in `vault-kotlin`.
+
+**The page** (`src/ui/app/recover.tsx`) asks for the values as 8 rows of 3 masked number boxes, as written down. Boxes take digits only, at most four, and move on after four. Continue checks every value is 1–2048 (marking the bad boxes) and that the 24 pass the BIP-39 checksum. Not on Android: pasting all 24 numbers into any box fills every box, since desktop users may keep them in a note. Step 2 asks for the passphrase with the strength preview. The values stay in the page's memory while moving between the steps and are dropped on success or on leaving Recover.
+
+**The worker** (`SessionManager.recoverVaultKey`) checks again, in Android's order, before any network request: no usable Vault Key stored (`vault-exists`), the combinations (`invalid-combinations`), the passphrase policy (`weak-passphrase`). The policy applies because the passphrase protects copies that leave the device. The lookup runs outside the session's serialized queue, so state requests and the idle lock are never held up by a slow network. Storing runs serialized and checks again that no Vault Key appeared meanwhile.
+
+**The lookup** (`recoverVaultKeyFromBackups` in `src/backup/vault-key-recovery.ts`):
+
+1. The 24 words give the `vkbckp` identity, which owns the relay records, and with Brave's date word the Brave Sync code. No passphrase is needed to find copies, and no clock check runs: nothing is signed for a server to timestamp, and only the first 24 words reach the Sync chain.
+2. Each relay is asked for the identity's kind-37801 records, then each litesync server is listed. Relay records must pass the record contract and signature before they are decrypted. Brave entries count only with the Vault Key URL, username and no note. Within a source, copies are newest first.
+3. A copy is accepted only when it passes the pasted-key structure and work-factor checks, the passphrase decrypts it, **and** its seed re-derives the same 24 words. A damaged or foreign copy never stops the next one.
+4. Outcomes, with Android's messages: `backup-not-found` when at least one source answered and none holds a copy; `sources-unreachable` when every source failed, so an outage never reads as "no backup"; `backup-not-owned` when a copy opened but belongs to other words; `no-usable-copy` otherwise (most likely the wrong passphrase).
+
+On success the worker stores the copy as one line of Base64 with its fingerprint, saves the backup status with quorum reached and no run yet (as Android does: the copy was just read from a source, and a run is due to check every source), and starts an unlocked session.
 
 To try it, use a test key only: the golden key in `vault-kotlin/app/src/test/resources/golden/crypto-vectors.json` (`keys.encryptedEd25519Pem`) with the passphrase in `test/golden/vectors.ts`. `test/e2e/paste-setup.test.ts` runs the same flow automatically.

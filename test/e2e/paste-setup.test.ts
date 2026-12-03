@@ -60,6 +60,8 @@ afterAll(async () => {
 
 describe('Paste VaultKey', () => {
   it('shows setup on a browser with no Vault Key', async () => {
+    await expect.poll(() => page.getByRole('heading', { name: 'Get started' }).isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'Paste VaultKey' }).click();
     await expect.poll(() => page.getByRole('heading', { name: 'Paste VaultKey' }).isVisible()).toBe(true);
   });
 

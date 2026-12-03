@@ -8,6 +8,8 @@ describe('parseRequest', () => {
     { type: 'activity' },
     { type: 'unlock', passphrase: 'p' },
     { type: 'import-vault-key', keyText: 'k', passphrase: 'p' },
+    // Range and checksum are the worker's check, so any 24 integers parse.
+    { type: 'recover-vault-key', combinations: Array<number>(24).fill(5000), passphrase: 'p' },
   ])(
     'accepts %o',
     (message) => {
@@ -23,6 +25,12 @@ describe('parseRequest', () => {
     { type: 'import-vault-key', passphrase: 'p' },
     { type: 'import-vault-key', keyText: 'k' },
     { type: 'import-vault-key', keyText: 1, passphrase: 'p' },
+    { type: 'recover-vault-key', combinations: Array<number>(23).fill(1), passphrase: 'p' },
+    { type: 'recover-vault-key', combinations: Array<number>(25).fill(1), passphrase: 'p' },
+    { type: 'recover-vault-key', combinations: [...Array<number>(23).fill(1), 1.5], passphrase: 'p' },
+    { type: 'recover-vault-key', combinations: [...Array<number>(23).fill(1), '1'], passphrase: 'p' },
+    { type: 'recover-vault-key', combinations: Array<number>(24).fill(1) },
+    { type: 'recover-vault-key', combinations: 'abandon', passphrase: 'p' },
   ])(
     'rejects %o',
     (message) => {

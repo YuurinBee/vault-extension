@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { RecoveryResult } from '../../src/backup/vault-key-recovery.js';
+import { VAULT_KEY_BACKUP_STATUS_KEY } from '../../src/storage/vault-key-backup-status.js';
 import type { VaultState } from '../../src/messages.js';
 import {
   fingerprintOfVaultKey,
@@ -364,5 +366,101 @@ describe('SessionManager.importVaultKey (Paste VaultKey)', () => {
       failure: { code: 'wrong-passphrase' },
     });
     expect(local.data.size).toBe(0);
+  });
+});
+
+describe('SessionManager.recoverVaultKey (Recover VaultKey)', () => {
+  /** "abandon" ×23 + "art": valid words, as 1-based positions. */
+  const COMBINATIONS = [...Array<number>(23).fill(1), 103];
+  const STRONG = 'Correct1 horse! battery';
+  const RECOVERED = { ok: true as const, container: 'RECOVERED', fingerprint: 'SHA256:recovered' };
+
+  function recoverSetup(
+    options: { withVault?: boolean; result?: RecoveryResult; onLookup?: () => Promise<void>; local?: MemoryStorageArea } = {},
+  ) {
+    const local = options.local ?? new MemoryStorageArea();
+    const session = new MemoryStorageArea();
+    const lookups: Array<[string, string]> = [];
+    if (options.withVault) {
+      void local.set({ [VAULT_KEY_STORAGE_KEY]: { version: 1, container: 'CONTAINER', fingerprint: FINGERPRINT } });
+    }
+    const manager = new SessionManager({
+      local,
+      session,
+      now: () => START,
+      scheduleIdleCheck: async () => {},
+      cancelIdleCheck: async () => {},
+      notifyStateChanged: () => {},
+      recoverFromBackups: async (mnemonic, passphrase) => {
+        lookups.push([mnemonic, passphrase]);
+        await options.onLookup?.();
+        return options.result ?? RECOVERED;
+      },
+    });
+    return { manager, local, session, lookups };
+  }
+
+  it('looks up the words, stores the recovered key, marks quorum and unlocks', async () => {
+    const { manager, local, session, lookups } = recoverSetup();
+    const result = await manager.recoverVaultKey(COMBINATIONS, STRONG);
+    expect(result).toEqual({ ok: true, state: { status: 'unlocked', fingerprint: 'SHA256:recovered', idleLockAt: START + IDLE_LOCK_MS } });
+    expect(lookups).toEqual([[`${'abandon '.repeat(23)}art`, STRONG]]);
+    expect(local.data.get(VAULT_KEY_STORAGE_KEY)).toEqual({ version: 1, container: 'RECOVERED', fingerprint: 'SHA256:recovered' });
+    expect(local.data.get(VAULT_KEY_BACKUP_STATUS_KEY)).toMatchObject({ fingerprint: 'SHA256:recovered', quorumReached: true, lastRunAt: null });
+    expect(session.data.get(SESSION_STORAGE_KEY)).toMatchObject({ passphrase: STRONG });
+  });
+
+  it.each([
+    ['a value out of range', [...COMBINATIONS.slice(0, 23), 2049]],
+    ['zero', [0, ...COMBINATIONS.slice(1)]],
+    ['a failing checksum', Array<number>(24).fill(1)],
+  ])('refuses %s before any lookup', async (_name, combinations) => {
+    const { manager, lookups } = recoverSetup();
+    expect(await manager.recoverVaultKey(combinations, STRONG)).toMatchObject({ ok: false, failure: { code: 'invalid-combinations' } });
+    expect(lookups).toEqual([]);
+  });
+
+  it('refuses a weak passphrase before any lookup', async () => {
+    const { manager, lookups } = recoverSetup();
+    expect(await manager.recoverVaultKey(COMBINATIONS, 'Password1!')).toMatchObject({ ok: false, failure: { code: 'weak-passphrase' } });
+    expect(lookups).toEqual([]);
+  });
+
+  it('refuses when a Vault Key is already stored, before any lookup', async () => {
+    const { manager, lookups } = recoverSetup({ withVault: true });
+    expect(await manager.recoverVaultKey(COMBINATIONS, STRONG)).toMatchObject({ ok: false, failure: { code: 'vault-exists' } });
+    expect(lookups).toEqual([]);
+  });
+
+  it('passes a lookup failure through and stores nothing', async () => {
+    const { manager, local } = recoverSetup({ result: { ok: false, failure: { code: 'sources-unreachable' } } });
+    expect(await manager.recoverVaultKey(COMBINATIONS, STRONG)).toEqual({
+      ok: false,
+      failure: { code: 'sources-unreachable' },
+      state: { status: 'no-vault' },
+    });
+    expect(local.data.size).toBe(0);
+  });
+
+  it('does not replace a Vault Key set up in another tab during the lookup', async () => {
+    const local = new MemoryStorageArea();
+    const { manager } = recoverSetup({
+      local,
+      onLookup: async () => {
+        await local.set({ [VAULT_KEY_STORAGE_KEY]: { version: 1, container: 'OTHER', fingerprint: 'SHA256:other' } });
+      },
+    });
+    expect(await manager.recoverVaultKey(COMBINATIONS, STRONG)).toMatchObject({ ok: false, failure: { code: 'vault-exists' } });
+    expect(local.data.get(VAULT_KEY_STORAGE_KEY)).toMatchObject({ fingerprint: 'SHA256:other' });
+  });
+
+  it('answers state requests while a lookup is in progress', async () => {
+    let release!: () => void;
+    const { manager } = recoverSetup({ onLookup: () => new Promise<void>((resolve) => (release = resolve)) });
+    const recovering = manager.recoverVaultKey(COMBINATIONS, STRONG);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(await manager.getState()).toEqual({ status: 'no-vault' });
+    release();
+    expect((await recovering).ok).toBe(true);
   });
 });
