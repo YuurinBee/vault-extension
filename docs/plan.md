@@ -1,6 +1,6 @@
 # Browser Extension Plan
 
-Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M3 (keys), started 2026-12-03 with the key list, details and Create New Key. M2 (onboarding) is built except wiring the Vault Key backup runs; its hands-on checks (the Android round trip, a real webcam, Recover against a real backup) and M1's manual check are deferred until M3's basic features are in (see Decisions). M0 closed on 2026-11-30.
+Status: approved on 2026-11-27. Decided in a planning session on 2026-11-26. Current milestone: M3 (keys), started 2026-12-03. Every M3 feature is built (list, details, Create New Key, the mandatory local backup, clipboard and QR export, the popup's public-key copy); its gate waits for associated-key backups (M4) and the hands-on Android checks. M2 (onboarding) is built except wiring the Vault Key backup runs; its hands-on checks (the Android round trip, a real webcam, Recover against a real backup) and M1's manual check are deferred until M3's basic features are in (see Decisions). M0 closed on 2026-11-30.
 
 Paths starting with `vault-kotlin/` refer to the Android app repository, which stays the source of truth for backup record formats, derivation and protocol docs. Link to it rather than copying those docs here.
 
@@ -36,11 +36,13 @@ Every row was decided in the planning session. Record a change to any of them he
 | Key IDs | Same `createdAt` scheme as Android | Wall-clock microseconds with a random 1–999 tail plus a monotonic guard |
 | Local storage | Passphrase-encrypted OpenSSH containers in `chrome.storage.local` | Same model as Android, without the Keystore wrap |
 | Key export | Copy to clipboard (cleared after 60 s), show as QR code, show public key and fingerprint | No file download |
+| Clipboard clear | Unconditional, 60 s after the copy (up to 30 s later when Chrome delays the alarm), and at browser start if one was pending | Android clears only if its own clip is still there, which it can see only in the foreground. Checking needs `clipboardRead`, whose install warning ("read data you copy and paste") is wrong for this product, so text copied within those 60 s is cleared too. Decided 2026-12-03 |
+| Mandatory local backup of a new key | Kept from Android: after Create New Key the app shows Export Key, then Confirm Backup, until the saved copy is pasted back | Android sends the export to a notes app; the extension copies it to the clipboard (no passphrase, only while that key's backup is owed). Decided 2026-12-03 |
 | Pasted key on the clipboard | Cleared after a paste when the browser allows it; a failed clear shows a notice instead of blocking | Android refuses to continue when it cannot clear. The pasted text is the encrypted key, never plaintext. Decided 2026-12-02 |
 | Clock and network check | Before backup writes only | Viewing and exporting stored keys works offline. Same outcomes as Android's `RemoteOperationPrecondition`: offline or a clock more than 2 minutes off blocks; an unreachable time source does not (clarified 2026-12-03) |
 | Record compatibility without Android vectors | Mirror values from the Android sources and tests, read our output with our Android-compatible readers, then pass a real Android round trip before writing for users | Android has no golden vectors for backup records, and `vault-kotlin` is not changed from this repository. `AGENTS.md` reworded to match. Decided 2026-12-03 |
 | Vault Key backup status | Saved per Vault Key fingerprint; quorum stays reached once reached; failed sources are pending; only the failed stage is stored, never error messages | Mirrors Android's setup completion, pending writes and coarse error categories. A missing or unreadable status only makes a run due, which is safe because the writers check before writing. Decided 2026-12-03 |
-| QR decoder | `jsQR` alone, dark-on-light codes only | Changed 2026-12-03 from "`BarcodeDetector` with `jsQR` fallback": Chrome has no `BarcodeDetector` on Windows and Linux desktops, so jsQR would run for most users anyway. One pure-JavaScript decoder behaves the same on every platform and is tested in Node. Adds about 250 KB to the app page's bundle; the worker does not include it. `qrcode` is a dev dependency for drawing test codes (M3's QR export will need an encoder too) |
+| QR decoder | `jsQR` alone, dark-on-light codes only | Changed 2026-12-03 from "`BarcodeDetector` with `jsQR` fallback": Chrome has no `BarcodeDetector` on Windows and Linux desktops, so jsQR would run for most users anyway. One pure-JavaScript decoder behaves the same on every platform and is tested in Node. Adds about 250 KB to the app page's bundle; the worker does not include it. `qrcode` 1.5.4 draws test codes and, since 2026-12-03, the key export's QR code, so it is now a runtime dependency of the app page |
 | Passphrase policy | Same length and zxcvbn floors as Android (D9), measured with Dropbox `zxcvbn` 4.4.2 | Applies to Paste and Recover. Changed 2026-12-02 from `zxcvbn-ts`: Android's zxcvbn4j ports 4.4.2, and `zxcvbn-ts` changed the dictionaries and scoring, so a passphrase Android accepted could be refused when the same Vault Key is pasted. Costs about 800 KB per bundle (app page and worker) instead of about 400 KB |
 | Work factor | Fixed at 128 for new keys; accept 128–8192 on parse (D12) | No Settings menu |
 | Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
@@ -99,7 +101,7 @@ flowchart TD
 | Service worker | Owns the unlocked session, the idle timer, and every backup run. UI pages never hold the passphrase longer than the unlock call. |
 | `chrome.storage.session` | Holds the passphrase while unlocked. Memory only, cleared on browser exit, restricted to trusted extension contexts. Survives the service worker restarting. |
 | `chrome.storage.local` | One record per key (`keys_<createdAt>`), the Vault Key container, backup status, pending writes. Same rule as Android: no passphrases, mnemonics, tokens or decrypted material. |
-| Offscreen document | Writes the clipboard and clears it after 60 s via `chrome.alarms`, even if the app tab is closed. |
+| Offscreen document | Writes the clipboard and clears it after 60 s via `chrome.alarms`, even if the app tab is closed (built 2026-12-03: `src/clipboard/`). |
 | Clock and network check | `fetch` `HEAD` to `https://www.google.com/generate_204`, then `https://www.cloudflare.com/` (Android asks `https://cloudflare.com`, which redirects there); reads `Date` with half-RTT correction; blocks signing when skew exceeds 2 minutes or the browser is offline. If no source answers, the time is unverifiable and work goes ahead, as on Android. Requires host permissions for both. |
 
 ### Session and lock rules
@@ -112,7 +114,7 @@ flowchart TD
 
 ### Manifest permissions
 
-`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission. Each permission is added with the feature that needs it: the manifest (`extension/manifest.json`) has `storage`, `alarms` and, since 2026-12-03, host permissions for the two time-source URLs and the two litesync endpoints.
+`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission, no `clipboardRead`. All are in the manifest (`extension/manifest.json`) as of 2026-12-03, and `test/manifest.test.ts` pins the API permissions to exactly these.
 
 ## 5. Code reuse
 
@@ -209,9 +211,10 @@ No dates yet. Each milestone ends with its gate.
 4. **M3 – Keys**
     - [x] Key list, details, public key and fingerprint (2026-12-03): one `keys_<createdAt>` record per key; public key, fingerprint and rounds read from the container header without the passphrase; Copy for the public key and fingerprint. Checked in automated browser tests ([architecture](architecture.md#associated-keys)).
     - [x] Create associated key (2026-12-03): Android's ID scheme, name rules and 99-key ceiling, encrypted with the re-entered Vault Key passphrase, refused until the Vault Key's backup has quorum. Not backed up remotely yet (M4).
-    - [ ] Clipboard and QR export, passphrase-gated, with the clipboard cleared after 60 s (offscreen document).
-    - [ ] Android's mandatory local backup after creating a key (export, then paste it back to confirm).
-    - [ ] Popup: copy a key's public key.
+    - [x] Clipboard and QR export (2026-12-03): Android's export text, gated by the key's own passphrase; the worker copies through an offscreen document and clears after 60 s by alarm; the QR code (error correction M, 4-module quiet zone) is drawn in the page and decodes back to the text. Checked in automated browser tests, the clear included.
+    - [x] Android's mandatory local backup after creating a key (2026-12-03): Export Key, then Confirm Backup with the saved copy pasted back; the app shows nothing else until it is done, across reloads.
+    - [x] Popup: copy a key's public key (2026-12-03).
+    - [ ] Gate check. Needs associated-key backup writers (M4) for "restores on Android", and the hands-on Android checks.
     - Gate: a key created in the extension restores on Android, and the reverse.
 5. **M4 – Backups**
     - Consolidation engine, automatic restore, status, pending retry.

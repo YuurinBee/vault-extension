@@ -14,6 +14,14 @@ import type { StorageArea } from './area.js';
 
 export const ASSOCIATED_KEY_PREFIX = 'keys_';
 
+/**
+ * IDs of keys whose mandatory local backup (export, then paste back) is not
+ * confirmed yet: Android's `pendingLocalBackupKeyIds`. Kept beside the key
+ * records rather than inside them, as on Android, and outside the `keys_`
+ * prefix so it is never read as a key.
+ */
+export const PENDING_LOCAL_BACKUP_KEY = 'keysPendingLocalBackup';
+
 export interface AssociatedKeyRecord {
   /** Record format version, so later milestones can migrate stored data. */
   version: 1;
@@ -75,13 +83,42 @@ export async function readAssociatedKey(local: StorageArea, createdAt: number): 
   return record !== null && record.createdAt === createdAt ? record : null;
 }
 
-/** Stores a key. Refuses to overwrite an existing record with the same ID. */
-export async function addAssociatedKey(local: StorageArea, record: AssociatedKeyRecord): Promise<void> {
+/**
+ * Stores a key. Refuses to overwrite an existing record with the same ID.
+ *
+ * With `pendingLocalBackup`, the key's ID joins the pending local-backup list
+ * in the same `set` call, so a key is never stored without its backup prompt
+ * (one `chrome.storage` call writes all its items or none).
+ */
+export async function addAssociatedKey(
+  local: StorageArea,
+  record: AssociatedKeyRecord,
+  options: { pendingLocalBackup?: boolean } = {},
+): Promise<void> {
   const checked = parseAssociatedKeyRecord(record);
   if (checked === null) throw new TypeError('Invalid associated key record');
   const storageKey = associatedKeyStorageKey(checked.createdAt);
   if ((await local.get(storageKey))[storageKey] !== undefined) {
     throw new Error(`An associated key with ID ${checked.createdAt} is already stored`);
   }
-  await local.set({ [storageKey]: checked });
+  const items: Record<string, unknown> = { [storageKey]: checked };
+  if (options.pendingLocalBackup) {
+    const pending = await readPendingLocalBackups(local);
+    items[PENDING_LOCAL_BACKUP_KEY] = [...pending.filter((id) => id !== checked.createdAt), checked.createdAt];
+  }
+  await local.set(items);
+}
+
+/** IDs whose local backup is still owed, oldest request first. Invalid entries are dropped. */
+export async function readPendingLocalBackups(local: StorageArea): Promise<number[]> {
+  const value = (await local.get(PENDING_LOCAL_BACKUP_KEY))[PENDING_LOCAL_BACKUP_KEY];
+  if (!Array.isArray(value)) return [];
+  return value.filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0);
+}
+
+/** Android's `markKeyLocallyBackedUp`: the key's local backup is confirmed. */
+export async function markKeyLocallyBackedUp(local: StorageArea, createdAt: number): Promise<void> {
+  const pending = (await readPendingLocalBackups(local)).filter((id) => id !== createdAt);
+  if (pending.length === 0) await local.remove(PENDING_LOCAL_BACKUP_KEY);
+  else await local.set({ [PENDING_LOCAL_BACKUP_KEY]: pending });
 }

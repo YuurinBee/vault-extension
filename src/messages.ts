@@ -75,7 +75,23 @@ export type KeyFailure =
   | { code: 'wrong-passphrase' }
   | { code: 'invalid-key-name'; reason: 'length' | 'reserved' }
   /** Android's ceiling of 99 user-created keys. */
-  | { code: 'key-limit' };
+  | { code: 'key-limit' }
+  | { code: 'key-not-found' }
+  /** The passphrase does not open this key (export is gated by the key's own passphrase). */
+  | { code: 'wrong-key-passphrase' }
+  | { code: 'key-unsupported-rounds'; declaredRounds: number }
+  /** The browser refused the clipboard write. */
+  | { code: 'clipboard-failed' }
+  /** No local backup is owed for this key. */
+  | { code: 'local-backup-not-pending' }
+  /** Confirm Backup: nothing was pasted. */
+  | { code: 'backup-empty' }
+  /** Confirm Backup: the pasted text is not a supported encrypted key. */
+  | { code: 'backup-invalid' }
+  /** Confirm Backup: a valid key, but not this one. */
+  | { code: 'backup-mismatch' }
+  /** Confirm Backup: the stored key cannot be read to compare. */
+  | { code: 'backup-unavailable' };
 
 /** Number of Secret Combination values (Android's 8 rows of 3). */
 export const SECRET_COMBINATION_COUNT = 24;
@@ -93,7 +109,13 @@ export type Request =
   /** The associated keys, oldest first, and whether a new one may be created. */
   | { type: 'list-keys' }
   /** Create an associated key, protected by the Vault Key passphrase (re-entered, as on Android). */
-  | { type: 'create-key'; keyName: string; passphrase: string };
+  | { type: 'create-key'; keyName: string; passphrase: string }
+  /** Export a key, gated by its passphrase: copy it (cleared after 60 s) or get its text for a QR code. */
+  | { type: 'export-key'; createdAt: number; passphrase: string; destination: 'clipboard' | 'qr' }
+  /** Mandatory local backup, step 1: copy the export of a key whose backup is owed. */
+  | { type: 'copy-key-for-local-backup'; createdAt: number }
+  /** Mandatory local backup, step 2: the saved copy, pasted back. */
+  | { type: 'confirm-local-backup'; createdAt: number; keyText: string };
 
 /** `list-keys` answer. */
 export interface KeyList {
@@ -102,12 +124,18 @@ export interface KeyList {
   unreadable: number;
   /** False until the Vault Key's backup reaches quorum (see `vault-key-backup-pending`). */
   canCreate: boolean;
+  /** Keys whose mandatory local backup is owed, oldest first. The app shows that flow until it is done. */
+  pendingLocalBackup: number[];
 }
 
 export type Response =
   | { ok: true; state: VaultState }
   | { ok: true; state: VaultState; keyList: KeyList }
   | { ok: true; state: VaultState; key: KeySummary }
+  /** `export-key` to `qr`: the encrypted export text to draw. */
+  | { ok: true; state: VaultState; exportText: string }
+  /** A clipboard copy: when the worker clears it (ms since the epoch). */
+  | { ok: true; state: VaultState; clipboardClearsAt: number }
   | { ok: false; failure: UnlockFailure | ImportFailure | RecoverFailure | KeyFailure; state: VaultState }
   | { ok: false; error: 'bad-request' | 'internal' };
 
@@ -115,6 +143,10 @@ export type Response =
 export interface StateChangedMessage {
   type: 'state-changed';
   state: VaultState;
+}
+
+function isKeyId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 /**
@@ -130,6 +162,20 @@ export function parseRequest(message: unknown): Request | null {
     case 'activity':
     case 'list-keys':
       return { type };
+    case 'export-key': {
+      const { createdAt, passphrase, destination } = message as { createdAt?: unknown; passphrase?: unknown; destination?: unknown };
+      if (!isKeyId(createdAt) || typeof passphrase !== 'string') return null;
+      if (destination !== 'clipboard' && destination !== 'qr') return null;
+      return { type, createdAt, passphrase, destination };
+    }
+    case 'copy-key-for-local-backup': {
+      const { createdAt } = message as { createdAt?: unknown };
+      return isKeyId(createdAt) ? { type, createdAt } : null;
+    }
+    case 'confirm-local-backup': {
+      const { createdAt, keyText } = message as { createdAt?: unknown; keyText?: unknown };
+      return isKeyId(createdAt) && typeof keyText === 'string' ? { type, createdAt, keyText } : null;
+    }
     case 'create-key': {
       const { keyName, passphrase } = message as { keyName?: unknown; passphrase?: unknown };
       return typeof keyName === 'string' && typeof passphrase === 'string' ? { type, keyName, passphrase } : null;

@@ -9,6 +9,7 @@ import { DEFAULT_BRAVE_ENDPOINTS } from '../src/brave/list-passwords.js';
 
 const manifest = JSON.parse(readFileSync(resolve(import.meta.dirname, '../extension/manifest.json'), 'utf8')) as {
   host_permissions?: string[];
+  permissions?: string[];
 };
 
 describe('manifest', () => {
@@ -31,5 +32,12 @@ describe('manifest', () => {
     for (const pattern of manifest.host_permissions ?? []) {
       expect(pattern).toMatch(/^https:\/\/[a-z0-9.-]+\//);
     }
+  });
+
+  it('asks for exactly the API permissions in use', () => {
+    // `offscreen` and `clipboardWrite` are for the 60 s clipboard export. Never
+    // `clipboardRead` (users are warned it reads everything they copy), `tabs`
+    // or `<all_urls>`: the plan's permission list.
+    expect([...(manifest.permissions ?? [])].sort()).toEqual(['alarms', 'clipboardWrite', 'offscreen', 'storage']);
   });
 });

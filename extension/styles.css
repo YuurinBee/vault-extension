@@ -9,6 +9,7 @@
   --accent: #2456c9;
   --accent-fg: #ffffff;
   --error: #b3261e;
+  --success: #1e7b34;
   font-family: system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.45;
@@ -23,6 +24,7 @@
     --accent: #7aa2ff;
     --accent-fg: #0d1222;
     --error: #f2b8b5;
+    --success: #8fd19e;
   }
 }
 body { margin: 0; background: var(--bg); color: var(--fg); }
@@ -68,3 +70,12 @@ button.key-card { cursor: pointer; }
 .key-date { text-align: right; font-size: 0.85rem; }
 .copyable { display: flex; gap: 0.5rem; align-items: flex-start; }
 .copyable code { flex: 1; overflow-wrap: anywhere; }
+/* Key export: the passphrase step and QR code inside the details card. */
+.card.inset { background: var(--bg); }
+.success { color: var(--success); margin: 0; }
+.key-qr { width: 100%; max-width: 22rem; justify-self: center; }
+/* Popup: copy a key's public key. */
+.popup-keys { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
+.popup-keys li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.popup-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popup-keys button { padding: 0.25rem 0.5rem; font-size: 0.85rem; }

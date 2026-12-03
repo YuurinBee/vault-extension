@@ -8,6 +8,7 @@
  * worker.
  */
 import { parseRequest, type Response, type StateChangedMessage, type VaultState } from '../messages.js';
+import { CLIPBOARD_CLEAR_ALARM, clearPendingClipboardOnStartup, clearSensitiveClipboard, copySensitive } from '../clipboard/sensitive-clipboard.js';
 import { KeyService } from '../keys/key-service.js';
 import { SessionManager } from '../session/session.js';
 
@@ -33,14 +34,22 @@ const sessionManager = new SessionManager({
   },
 });
 
-const keyService = new KeyService({ local: chrome.storage.local, session: sessionManager, now: () => Date.now() });
+const keyService = new KeyService({
+  local: chrome.storage.local,
+  session: sessionManager,
+  now: () => Date.now(),
+  copySensitive: (text) => copySensitive(text),
+});
 
 chrome.runtime.onStartup.addListener(() => {
   void sessionManager.onBrowserStartup();
+  // The OS clipboard outlives the browser; finish a clear the last session left pending.
+  clearPendingClipboardOnStartup().catch(() => console.error('Clipboard clear failed'));
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === IDLE_ALARM) void sessionManager.onIdleAlarm();
+  if (alarm.name === CLIPBOARD_CLEAR_ALARM) clearSensitiveClipboard().catch(() => console.error('Clipboard clear failed'));
 });
 
 // The toolbar button opens the popup (`action.default_popup`), so no
@@ -74,6 +83,18 @@ async function handle(message: unknown): Promise<Response> {
     case 'create-key': {
       const result = await keyService.createKey(request.keyName, request.passphrase);
       return result.ok ? { ok: true, state: result.state, key: result.value } : result;
+    }
+    case 'export-key': {
+      const result = await keyService.exportKey(request.createdAt, request.passphrase, request.destination);
+      return result.ok ? { ok: true, state: result.state, ...result.value } : result;
+    }
+    case 'copy-key-for-local-backup': {
+      const result = await keyService.copyForLocalBackup(request.createdAt);
+      return result.ok ? { ok: true, state: result.state, ...result.value } : result;
+    }
+    case 'confirm-local-backup': {
+      const result = await keyService.confirmLocalBackup(request.createdAt, request.keyText);
+      return result.ok ? { ok: true, state: result.state } : result;
     }
   }
 }

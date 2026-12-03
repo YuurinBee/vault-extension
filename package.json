@@ -25,6 +25,7 @@
     "meltify-ts": "file:../meltify-ts",
     "nostr-tools": "2.23.9",
     "preact": "11.2.0",
+    "qrcode": "1.5.4",
     "zxcvbn": "4.4.2"
   },
   "devDependencies": {
@@ -34,7 +35,6 @@
     "@types/zxcvbn": "4.4.5",
     "esbuild": "0.28.2",
     "playwright-core": "1.65.1",
-    "qrcode": "1.5.4",
     "typescript": "5.9.3",
     "vitest": "5.0.5"
   }

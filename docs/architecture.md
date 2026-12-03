@@ -1,6 +1,6 @@
 # Architecture
 
-How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and backup parts (backup runs not wired yet), and M3's key list, details and Create New Key.
+How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and backup parts (backup runs not wired yet), and M3's features: key list, details, Create New Key with its mandatory local backup, clipboard and QR export, and the popup's public-key copy.
 
 ## Building and sideloading
 
@@ -17,14 +17,15 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 
 | Path | Role |
 | --- | --- |
-| `extension/` | Static files copied as-is: `manifest.json`, `app.html`, `popup.html`, `styles.css` |
+| `extension/` | Static files copied as-is: `manifest.json`, `app.html`, `popup.html`, `offscreen.html`, `styles.css` |
 | `src/background/service-worker.ts` | Wires the session to Chrome: message handling, the idle alarm, browser startup |
 | `src/session/session.ts` | `SessionManager`: unlock, lock, idle lock. Plain logic with injected storage, clock and alarm, so it is unit tested in Node |
 | `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests), the stored Vault Key record and its backup status |
 | `src/messages.ts` | Request, response and broadcast types between pages and the worker, and request validation |
 | `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
-| `src/ui/app/keys.tsx` | The unlocked app: key list, key details and Create New Key (see "Associated keys") |
-| `src/keys/` | Associated keys in the worker: `key-service.ts` (list, create), `key-id.ts` (creation IDs), `key-name.ts` (name rules), `public-info.ts` (public key, fingerprint and rounds read without the passphrase) |
+| `src/ui/app/keys.tsx`, `src/ui/app/key-qr.tsx` | The unlocked app: key list, key details, export, Create New Key and the mandatory local backup; the export QR code (see "Associated keys") |
+| `src/clipboard/` | Sensitive clipboard: the worker side (`sensitive-clipboard.ts`, the 60 s clear) and the offscreen document that writes (`offscreen.ts`, page `extension/offscreen.html`) |
+| `src/keys/` | Associated keys in the worker: `key-service.ts` (list, create, export, local backup), `export-text.ts` (Android's export text), `key-id.ts` (creation IDs), `key-name.ts` (name rules), `public-info.ts` (public key, fingerprint and rounds read without the passphrase) |
 | `src/storage/associated-keys.ts` | The stored associated-key records |
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
 | `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
@@ -39,7 +40,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 
 ## Manifest
 
-- Permissions: `storage` and `alarms`. Others from the plan (`offscreen`, `clipboardWrite`) are added with the features that need them.
+- Permissions: `storage`, `alarms`, and `offscreen` with `clipboardWrite` for the key export's clipboard copy and clear (added 2026-12-03). No `clipboardRead`: see "Clipboard export". `test/manifest.test.ts` pins this exact list.
 - Host permissions: `https://www.google.com/generate_204` and `https://www.cloudflare.com/`, the clock check's time sources. Without them the worker cannot read the `Date` header, the check would see every source fail and let backups through as `time-unverifiable`, so `test/manifest.test.ts` fails if either is missing.
 - Host permissions `https://litesync1.zentext.me/litesync/*` and `https://litesync2.nostr.box/litesync/*`, for Recover VaultKey's Brave Sync reads (added 2026-12-03). The servers send no CORS headers, so the worker's `fetch` works only with these; `test/manifest.test.ts` checks both.
 - The toolbar button opens the popup; the popup opens the app tab with `chrome.tabs.create`, which needs no `tabs` permission.
@@ -53,6 +54,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `chrome.storage.local` | `vaultKey` | `{ version: 1, container, fingerprint }`: the passphrase-encrypted OpenSSH Vault Key and its `SHA256:` fingerprint. Setup stores the container as one line of standard Base64, the form Android stores; reading accepts any text form `toOpenSshPem` accepts. Validated on every read (`src/storage/vault-key-record.ts`) |
 | `chrome.storage.local` | `vaultKeyBackup` | Written by Recover VaultKey (quorum reached, no run yet); backup runs are not called yet. `{ version: 1, fingerprint, quorumReached, lastRunAt, sources }`: the Vault Key's backup status, per Android source ID `present` or `failed` with the failed stage and times, never error messages (`src/storage/vault-key-backup-status.ts`) |
 | `chrome.storage.local` | `keys_<createdAt>` | One per associated key: `{ version: 1, createdAt, container, keyName }`, Android's `Key` model. The container is one line of Base64; the name is `null` only for a restored key without one. Nothing derived from the seed is stored. Validated on every read; a damaged record is left out of the list and counted (`src/storage/associated-keys.ts`) |
+| `chrome.storage.local` | `keysPendingLocalBackup` | IDs of keys whose mandatory local backup is not confirmed yet (Android's `pendingLocalBackupKeyIds`). Written in the same `set` call as a new key, removed when empty |
 | `chrome.storage.session` | `session` | `{ passphrase, unlockedAt, lastActivityAt }` while unlocked. Memory only; cleared when the browser exits or the extension reloads; kept across service-worker restarts |
 
 Nothing else is stored. `chrome.storage.session` uses Chrome's default access level, so only extension pages and the worker can read it; the pages never do.
@@ -74,7 +76,7 @@ The page keeps the passphrase only for the unlock call and clears the field what
 
 ## Associated keys
 
-The unlocked app opens on **Keys** (`src/ui/app/keys.tsx`), following Android's `KeysListScreen`, `KeyCard`, `KeyDetailScreen` and `NewKeyScreen`. Pages send `list-keys` and `create-key`. The worker answers only while unlocked, inside the session's serialized queue (`SessionManager.whileUnlocked`), so a lock cannot land halfway through a request. Pages receive public data only (`KeySummary`); the encrypted container never leaves the worker.
+The unlocked app opens on **Keys** (`src/ui/app/keys.tsx`), following Android's `KeysListScreen`, `KeyCard`, `KeyDetailScreen` and `NewKeyScreen`. Pages send `list-keys`, `create-key`, `export-key`, `copy-key-for-local-backup` and `confirm-local-backup`. The worker answers only while unlocked, inside the session's serialized queue (`SessionManager.whileUnlocked`), so a lock cannot land halfway through a request. Pages receive public data only (`KeySummary`), except the encrypted export text for drawing a QR code after its passphrase check.
 
 **List and details.** Newest first, as on Android. Each card shows the name (nothing for a restored key without one, never an identifier in its place), the creation ID in groups of four digits, and the creation date. Details add the SSH public key line (`ssh-ed25519 …`, no comment) and the `SHA256:` fingerprint, each with a Copy button, and the KDF rounds. These are read from the container's unencrypted header (`src/keys/public-info.ts`, mirroring `SshKeyCodec.publicKeyFromEncryptedPrivateKey`), without the passphrase, and are never stored. A header that cannot be read shows "Unavailable", as on Android. Copying public values uses the page's clipboard directly and is not cleared.
 
@@ -87,9 +89,27 @@ The unlocked app opens on **Keys** (`src/ui/app/keys.tsx`), following Android's 
 5. The creation ID is wall-clock microseconds with a random 1–999 tail (Android's `newKeyCreatedAt`), and always above every stored ID. Android guards with a per-process counter; the worker restarts too often for that, so stored IDs are the guard.
 6. A fresh seed from `crypto.getRandomValues` is marshalled by `meltify-ts` as Android's `generateEncrypted` does: `aes256-ctr`, bcrypt at 128 rounds, the creation ID in decimal as the comment, encrypted with the Vault Key passphrase. The seed is wiped. The record is stored, never over an existing ID.
 
-The page then shows the new key's details.
+The key's ID joins `keysPendingLocalBackup` in the same storage write.
 
-**Not done yet, unlike Android:** the new key is not backed up to the relays and Brave Sync (associated-key writers and the consolidation engine, M4), and Android's mandatory local backup after creation (export, then paste back to confirm) is not built yet (M3, with export). Until then a created key exists only in this browser profile.
+**Mandatory local backup** (Android's `LocalKeyBackupExportScreen` and `LocalKeyBackupConfirmScreen`). While a key's backup is owed, the app shows only this flow, across reloads and unlocks, as Android's `RootScreen` does:
+
+1. **Export Key.** Copy Key asks the worker (`copy-key-for-local-backup`) to copy the key's export to the clipboard, with no passphrase, as Android sends it to a notes app without one. The worker allows this only for a key whose backup is owed, so it is never a way around the export passphrase. Android shows a share sheet instead.
+2. **Confirm Backup.** The user pastes the saved copy back. The page tries to clear the clipboard after the paste. The worker (`confirm-local-backup`) accepts any text form of a supported encrypted key (`validateEncryptedKeyText`, Android's `validateAndNormalizeEncryptedPrivateKey`) whose container equals the stored one, compared without stopping at the first difference, and then removes the ID. The page opens the key's details.
+
+**Not done yet, unlike Android:** the new key is not backed up to the relays and Brave Sync (associated-key writers and the consolidation engine, M4). Until then a created key exists only in this browser profile and in the copy the user saved.
+
+**Export** (Android's `KeyDetailScreen` export actions). Export Key to Clipboard and Show Key as QR Code both ask for the passphrase that protects this key (Android's `verifyKeyPassphrase`: a restored key keeps the passphrase it was made with). The worker decrypts the key to prove it, wipes the seed, and builds Android's export text (`src/keys/export-text.ts`): the PEM block with the container as one unwrapped Base64 line, then `unixTimestamp:`, `label:` and `createdAt:` lines, the last in Android's `EEEE, MMM d, yyyy h:mm a` pattern. The text is always the encrypted key.
+
+- **QR code:** the worker returns the text; the page draws it with `qrcode` (error correction M, a 4-module quiet zone, black on white in both themes) as one SVG path, and drops it on Close. Too-long text shows Android's "too large" message.
+- **Clipboard:** see below. The page never receives the text.
+
+**Popup.** While unlocked, the popup lists keys with a Copy public key button. Public keys are not cleared from the clipboard.
+
+## Clipboard export
+
+The service worker has no clipboard, so `src/clipboard/sensitive-clipboard.ts` creates an offscreen document (`offscreen.html`, reason `CLIPBOARD`) and sends it the text. The document writes it with `document.execCommand('copy')`, supplying the text in the `copy` event, because it cannot take focus for `navigator.clipboard`. It answers only messages marked for it and sent by this extension. The worker then sets the `clipboard-clear` alarm for 60 s later (Android's `CLEAR_DELAY_SECONDS`); a newer copy replaces it. When it fires, the offscreen document writes an empty string and is closed. A clear still pending at browser start runs at once, because the OS clipboard outlives the browser. Chrome may run the alarm up to 30 s late.
+
+Unlike Android, the clear is unconditional. Android checks a token on its own clip and leaves a newer one alone, but it can only see the clipboard in the foreground. Reading the clipboard here would need `clipboardRead`, whose install warning says the extension reads everything copied. So text the user copies within those 60 s is cleared too (plan, Decisions). Browsers also have no equivalent of Android 13's sensitive-clip flag.
 
 ## Clock and network check
 

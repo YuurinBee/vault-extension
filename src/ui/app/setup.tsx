@@ -11,24 +11,10 @@
 import { useState } from 'preact/hooks';
 import type { VaultState } from '../../messages.js';
 import { validateImportedVaultKey } from '../../onboarding/imported-key.js';
-import { describeFailure, send } from '../shared/client.js';
+import { clearClipboard, describeFailure, send } from '../shared/client.js';
 import { StrengthPreview, useStrengthPreview } from './passphrase-preview.js';
 import { QrScanStep } from './qr-scan.js';
 import { RecoverVaultKey } from './recover.js';
-
-/**
- * Tries to empty the clipboard after a paste, as Android does. The key is
- * encrypted, so a failure is reported rather than blocking setup.
- * Clipboard writes need a user gesture; the paste itself is one.
- */
-async function clearClipboard(): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText('');
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function KeyStep({ onAccepted, onCancel }: { onAccepted: (container: string) => void; onCancel: () => void }) {
   const [text, setText] = useState('');

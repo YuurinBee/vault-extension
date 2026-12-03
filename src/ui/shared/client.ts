@@ -113,5 +113,38 @@ export function describeFailure(failure: UnlockFailure | ImportFailure | Recover
         : 'Key name cannot contain "vault".';
     case 'key-limit':
       return `You can create up to ${MAX_ASSOCIATED_KEYS} associated keys.`;
+    case 'key-not-found':
+      return 'Key not found';
+    case 'wrong-key-passphrase':
+      return 'That passphrase does not match this key.';
+    case 'key-unsupported-rounds':
+      return `That key uses ${failure.declaredRounds} bcrypt KDF rounds. Vault only accepts keys with ${MIN_BCRYPT_ROUNDS} to ${MAX_BCRYPT_ROUNDS} rounds.`;
+    case 'clipboard-failed':
+      return 'Vault could not copy the key to the clipboard. Try again.';
+    case 'local-backup-not-pending':
+      return 'This key is already backed up.';
+    // Confirm Backup, with Android's wording (`local_key_confirm_backup_*`).
+    case 'backup-empty':
+      return 'Paste the saved key first.';
+    case 'backup-invalid':
+      return 'That is not a supported encrypted Ed25519 OpenSSH private key.';
+    case 'backup-mismatch':
+      return 'That key does not match this entry. Paste the key you saved during this step.';
+    case 'backup-unavailable':
+      return 'Vault cannot verify the saved key right now. Try again.';
+  }
+}
+
+/**
+ * Tries to empty the clipboard after a key is pasted, as Android does. The key
+ * is encrypted, so a failure is reported rather than blocking the step.
+ * Clipboard writes need a user gesture; the paste itself is one.
+ */
+export async function clearClipboard(): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText('');
+    return true;
+  } catch {
+    return false;
   }
 }

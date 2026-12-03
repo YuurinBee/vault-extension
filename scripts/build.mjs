@@ -23,6 +23,7 @@ await build({
     'service-worker': resolve(root, 'src/background/service-worker.ts'),
     app: resolve(root, 'src/ui/app/main.tsx'),
     popup: resolve(root, 'src/ui/popup/main.tsx'),
+    offscreen: resolve(root, 'src/clipboard/offscreen.ts'),
   },
   outdir: out,
   bundle: true,

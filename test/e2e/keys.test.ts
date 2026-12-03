@@ -1,6 +1,7 @@
 /**
  * Associated keys through the real UI, in the built extension: the empty list,
- * the backup-quorum gate on Create New Key, creating a key, and its details.
+ * the backup-quorum gate on Create New Key, creating a key, its mandatory
+ * local backup, its details, and clipboard and QR export.
  *
  * The Vault Key is the Android golden test key, set up with Paste VaultKey.
  * Quorum is written straight into storage, in the shape Recover VaultKey
@@ -13,7 +14,7 @@ import { chromium, type BrowserContext, type Page, type Worker } from 'playwrigh
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseVaultKey } from '../../src/crypto/ssh-key.js';
 import { readKeyPublicInfo } from '../../src/keys/public-info.js';
-import { ASSOCIATED_KEY_PREFIX, type AssociatedKeyRecord } from '../../src/storage/associated-keys.js';
+import { ASSOCIATED_KEY_PREFIX, PENDING_LOCAL_BACKUP_KEY, type AssociatedKeyRecord } from '../../src/storage/associated-keys.js';
 import { VAULT_KEY_BACKUP_STATUS_KEY } from '../../src/storage/vault-key-backup-status.js';
 import { cryptoVectors, ENCRYPTED_FIXTURE_PASSPHRASE } from '../golden/vectors.js';
 
@@ -33,6 +34,14 @@ async function storedKeys(): Promise<AssociatedKeyRecord[]> {
   return Object.entries(local)
     .filter(([key]) => key.startsWith(ASSOCIATED_KEY_PREFIX))
     .map(([, value]) => value as AssociatedKeyRecord);
+}
+
+async function localItem(key: string): Promise<unknown> {
+  return (await (await serviceWorker()).evaluate((k) => chrome.storage.local.get(k), key))[key];
+}
+
+function readClipboard(): Promise<string> {
+  return page.evaluate(() => navigator.clipboard.readText());
 }
 
 beforeAll(async () => {
@@ -93,24 +102,87 @@ describe('associated keys', () => {
     expect(await storedKeys()).toEqual([]);
   });
 
-  it('creates a key that opens with the Vault Key passphrase, and shows its details', async () => {
+  it('creates a key that opens with the Vault Key passphrase, then requires its local backup', async () => {
     await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
     await page.getByRole('button', { name: 'Create Key' }).click();
-    await expect.poll(() => page.getByRole('heading', { name: 'Key Details' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Export Key' }).isVisible()).toBe(true);
 
     const [stored] = await storedKeys();
     expect(stored).toMatchObject({ version: 1, keyName: 'Work laptop' });
     const parsed = parseVaultKey(stored!.container, ENCRYPTED_FIXTURE_PASSPHRASE);
     expect(parsed.comment).toBe(String(stored!.createdAt));
     expect(parsed.rounds).toBe(128);
+    expect(await localItem(PENDING_LOCAL_BACKUP_KEY)).toEqual([stored!.createdAt]);
+  });
 
+  it('keeps requiring the backup after a reload', async () => {
+    await page.reload();
+    await expect.poll(() => page.getByRole('heading', { name: 'Export Key' }).isVisible()).toBe(true);
+  });
+
+  it("copies the key's export from the worker, then confirms only the same key pasted back", async () => {
+    const [stored] = await storedKeys();
+    await page.getByRole('button', { name: 'Copy Key' }).click();
+    await expect.poll(() => page.getByRole('heading', { name: 'Confirm Backup' }).isVisible()).toBe(true);
+    const exported = await readClipboard();
+    expect(exported.split('\n').slice(0, 5)).toEqual([
+      '-----BEGIN OPENSSH PRIVATE KEY-----',
+      stored!.container,
+      '-----END OPENSSH PRIVATE KEY-----',
+      `unixTimestamp:${stored!.createdAt}`,
+      'label:Work laptop',
+    ]);
+
+    await page.getByLabel('Saved key').fill(cryptoVectors.keys.encryptedEd25519Pem);
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect.poll(() => page.getByRole('alert').textContent()).toContain('does not match this entry');
+
+    await page.getByLabel('Saved key').fill(exported);
+    await page.getByRole('button', { name: 'Confirm' }).click();
+    await expect.poll(() => page.getByRole('heading', { name: 'Key Details' }).isVisible()).toBe(true);
+    expect(await localItem(PENDING_LOCAL_BACKUP_KEY)).toBeUndefined();
+  });
+
+  it('shows the public key and fingerprint, and copies the public key', async () => {
+    const [stored] = await storedKeys();
     const info = readKeyPublicInfo(stored!.container)!;
     expect(await page.getByText(info.publicKey).isVisible()).toBe(true);
     expect(await page.getByText(info.fingerprint).isVisible()).toBe(true);
     expect(await page.getByText('KDF rounds: 128').isVisible()).toBe(true);
 
     await page.getByRole('button', { name: 'Copy SSH public key' }).click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(info.publicKey);
+    await expect.poll(() => readClipboard()).toBe(info.publicKey);
+  });
+
+  it('exports to the clipboard only with the right passphrase, and clears it when the alarm fires', async () => {
+    const [stored] = await storedKeys();
+    await page.getByRole('button', { name: 'Export Key to Clipboard' }).click();
+    await page.getByLabel('VaultKey Passphrase').fill('not the passphrase');
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(() => page.getByRole('alert').textContent()).toContain('does not match this key');
+    expect(await readClipboard()).not.toContain('OPENSSH');
+
+    await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(() => page.getByRole('status').textContent()).toContain('cleared in 60 seconds');
+    expect(await readClipboard()).toContain(`unixTimestamp:${stored!.createdAt}`);
+
+    const worker = await serviceWorker();
+    const alarm = await worker.evaluate(() => chrome.alarms.get('clipboard-clear'));
+    expect(alarm!.scheduledTime).toBeGreaterThan(Date.now() + 50_000);
+    // Bring the clear forward instead of waiting a minute (unpacked extensions may set short alarms).
+    await worker.evaluate(() => chrome.alarms.create('clipboard-clear', { when: Date.now() + 200 }));
+    await expect.poll(() => readClipboard()).toBe('');
+    await expect.poll(() => worker.evaluate(() => chrome.offscreen.hasDocument())).toBe(false);
+  });
+
+  it('shows the export as a QR code after the passphrase, and drops it on Close', async () => {
+    await page.getByRole('button', { name: 'Show Key as QR Code' }).click();
+    await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect.poll(() => page.getByRole('img', { name: /QR code of the encrypted key/ }).isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'Close' }).click();
+    expect(await page.getByRole('img', { name: /QR code of the encrypted key/ }).count()).toBe(0);
   });
 
   it('lists the new key and keeps it after locking and unlocking', async () => {
@@ -120,5 +192,14 @@ describe('associated keys', () => {
     await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expect.poll(() => page.getByRole('button', { name: /^Work laptop,/ }).isVisible()).toBe(true);
+  });
+
+  it("copies a key's public key from the popup", async () => {
+    const [stored] = await storedKeys();
+    const popup = await context.newPage();
+    await popup.goto(new URL('popup.html', (await serviceWorker()).url()).toString());
+    await popup.getByRole('button', { name: 'Copy public key of Work laptop' }).click();
+    await expect.poll(() => popup.evaluate(() => navigator.clipboard.readText())).toBe(readKeyPublicInfo(stored!.container)!.publicKey);
+    await popup.close();
   });
 });

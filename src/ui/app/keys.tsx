@@ -1,15 +1,19 @@
 /**
  * The unlocked app: the associated key list, key details, and Create New Key.
  *
- * Follows Android's `KeysListScreen`, `KeyCard`, `KeyDetailScreen` and
- * `NewKeyScreen` (`ui/keys/`, `ui/newkey/` in `vault-kotlin`). Every key
- * value shown here is public (name, creation ID, public key, fingerprint,
- * work factor); the encrypted container never reaches the page.
+ * Follows Android's `KeysListScreen`, `KeyCard`, `KeyDetailScreen`,
+ * `NewKeyScreen` and `LocalKeyBackupScreen` (`ui/keys/`, `ui/newkey/` in
+ * `vault-kotlin`). The list and details show public values only. The
+ * encrypted export reaches the page only to draw its QR code, after the
+ * passphrase check, and is dropped when the code is closed; clipboard copies
+ * are made by the worker, so their text never reaches the page.
  */
 import { useEffect, useState } from 'preact/hooks';
 import type { KeyList, KeySummary, VaultState } from '../../messages.js';
 import { MAX_KEY_NAME_LENGTH, MIN_KEY_NAME_LENGTH } from '../../keys/key-name.js';
-import { describeFailure, send } from '../shared/client.js';
+import { formatKeyCreatedAt } from '../../keys/export-text.js';
+import { clearClipboard, describeFailure, send } from '../shared/client.js';
+import { KeyQrCode } from './key-qr.js';
 
 type View = { name: 'list' } | { name: 'details'; createdAt: number } | { name: 'create' };
 
@@ -18,17 +22,8 @@ export function formatKeyId(createdAt: number): string {
   return String(createdAt).match(/.{1,4}/g)!.join(' ');
 }
 
-/** Android's `formatKeyCreatedAt` ("EEEE, MMM d, yyyy h:mm a") in the browser's locale. */
-function formatCreatedAt(createdAt: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(new Date(Math.floor(createdAt / 1000)));
-}
+/** Android's `formatKeyCreatedAt` ("EEEE, MMM d, yyyy h:mm a"), the same text the export writes. */
+const formatCreatedAt = (createdAt: number) => formatKeyCreatedAt(createdAt);
 
 /** Android's `formatKeyCreatedDate` ("MMM d, yyyy"), for the compact list. */
 function formatCreatedDate(createdAt: number): string {
@@ -83,7 +78,98 @@ function CopyableValue({ label, value }: { label: string; value: string | null }
   );
 }
 
-function KeyDetails({ keySummary, onBack }: { keySummary: KeySummary; onBack: () => void }) {
+/** Android's `SensitiveClipboard.CLEAR_DELAY_SECONDS`, for the copied notice. */
+const CLEAR_DELAY_SECONDS = 60;
+
+type ExportAction = 'clipboard' | 'qr';
+
+/**
+ * Android's `ExportPassphraseDialog`: the passphrase protecting this key is
+ * entered before either export runs. The field is cleared whatever the outcome.
+ */
+function ExportPassphrase({
+  action,
+  createdAt,
+  onDone,
+  onCancel,
+  setState,
+}: {
+  action: ExportAction;
+  createdAt: number;
+  onDone: (result: { exportText: string } | { clipboardClearsAt: number }) => void;
+  onCancel: () => void;
+  setState: (state: VaultState) => void;
+}) {
+  const [passphrase, setPassphrase] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: Event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await send({ type: 'export-key', createdAt, passphrase, destination: action });
+      if (response.ok && 'exportText' in response) onDone({ exportText: response.exportText });
+      else if (response.ok && 'clipboardClearsAt' in response) onDone({ clipboardClearsAt: response.clipboardClearsAt });
+      else if (!response.ok && 'failure' in response) {
+        setState(response.state);
+        setError(describeFailure(response.failure));
+      } else setError('Could not export the key. Try again.');
+    } finally {
+      setPassphrase('');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form class="card inset" onSubmit={submit}>
+      <h3>Confirm passphrase</h3>
+      <p class="muted">
+        {action === 'qr'
+          ? 'Re-enter the passphrase that protects this key before showing its encrypted key as a QR code.'
+          : 'Re-enter the passphrase that protects this key before exporting its encrypted key.'}
+      </p>
+      <label for="export-passphrase">VaultKey Passphrase</label>
+      <input
+        id="export-passphrase"
+        type="password"
+        autocomplete="off"
+        autofocus
+        value={passphrase}
+        disabled={busy}
+        onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
+      />
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div class="actions">
+        <button type="submit" disabled={busy}>
+          {busy ? 'Verifying…' : 'Confirm'}
+        </button>
+        <button type="button" class="secondary" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function KeyDetails({ keySummary, onBack, setState }: { keySummary: KeySummary; onBack: () => void; setState: (state: VaultState) => void }) {
+  const [pending, setPending] = useState<ExportAction | null>(null);
+  const [copied, setCopied] = useState(false);
+  // Set only after the passphrase check, and dropped on Close.
+  const [qrText, setQrText] = useState<string | null>(null);
+
+  const start = (action: ExportAction) => {
+    setCopied(false);
+    setQrText(null);
+    setPending(action);
+  };
+
   return (
     <section class="card">
       <h2>Key Details</h2>
@@ -93,10 +179,164 @@ function KeyDetails({ keySummary, onBack }: { keySummary: KeySummary; onBack: ()
       <h3>SSH key fingerprint</h3>
       <CopyableValue label="SSH key fingerprint" value={keySummary.fingerprint} />
       <p class="muted">KDF rounds: {keySummary.rounds ?? 'Unavailable'}</p>
+      <div class="actions">
+        <button type="button" onClick={() => start('clipboard')}>
+          Export Key to Clipboard
+        </button>
+        <button type="button" onClick={() => start('qr')}>
+          Show Key as QR Code
+        </button>
+      </div>
+      {pending !== null && (
+        <ExportPassphrase
+          action={pending}
+          createdAt={keySummary.createdAt}
+          setState={setState}
+          onCancel={() => setPending(null)}
+          onDone={(result) => {
+            setPending(null);
+            if ('exportText' in result) setQrText(result.exportText);
+            else setCopied(true);
+          }}
+        />
+      )}
+      {copied && (
+        <p class="success" role="status">
+          Encrypted key copied. The clipboard will be cleared in {CLEAR_DELAY_SECONDS} seconds.
+        </p>
+      )}
+      {qrText !== null && (
+        <div class="card inset">
+          <h3>Key QR code</h3>
+          <KeyQrCode text={qrText} label={`QR code of the encrypted key ${formatKeyId(keySummary.createdAt)}`} />
+          <p class="muted">Anyone who scans this code gets the passphrase-encrypted key. The passphrase is still required to use it.</p>
+          <button type="button" class="secondary" onClick={() => setQrText(null)}>
+            Close
+          </button>
+        </div>
+      )}
       <button type="button" class="secondary" onClick={onBack}>
         Back
       </button>
     </section>
+  );
+}
+
+/**
+ * Android's mandatory local backup after creating a key (`LocalKeyBackupExportScreen`
+ * and `LocalKeyBackupConfirmScreen`). The app shows it, and nothing else,
+ * until the user pastes the saved copy back, so a new key is never used
+ * before a copy exists outside this browser. Step 1 copies the export (no
+ * passphrase, as Android's notes export) instead of Android's share sheet.
+ */
+function LocalKeyBackup({ keySummary, onDone, setState }: { keySummary: KeySummary; onDone: () => void; setState: (state: VaultState) => void }) {
+  const [step, setStep] = useState<'export' | 'confirm'>('export');
+  const [keyText, setKeyText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [clipboardNotice, setClipboardNotice] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const fail = (response: Awaited<ReturnType<typeof send>>, fallback: string) => {
+    if (!response.ok && 'failure' in response) {
+      setState(response.state);
+      setError(describeFailure(response.failure));
+    } else setError(fallback);
+  };
+
+  if (step === 'export') {
+    return (
+      <section class="card">
+        <h2>Export Key</h2>
+        <KeyCard keySummary={keySummary} />
+        <p>
+          Copy this key's encrypted OpenSSH private key and save it in a trusted notes app or password manager. This is required before
+          continuing.
+        </p>
+        <p class="muted">The clipboard is cleared {CLEAR_DELAY_SECONDS} seconds after copying.</p>
+        {error && (
+          <p class="error" role="alert">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const response = await send({ type: 'copy-key-for-local-backup', createdAt: keySummary.createdAt });
+              if (response.ok) setStep('confirm');
+              else fail(response, 'Vault could not copy the key to the clipboard. Try again.');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Copy Key
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <form
+      class="card"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        try {
+          const response = await send({ type: 'confirm-local-backup', createdAt: keySummary.createdAt, keyText });
+          if (response.ok) {
+            setKeyText('');
+            onDone();
+          } else fail(response, 'Vault cannot verify the saved key right now. Try again.');
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <h2>Confirm Backup</h2>
+      <p>Copy the saved key back from where you saved it, then paste it below so Vault can confirm you kept it.</p>
+      <label for="saved-key">Saved key</label>
+      <textarea
+        id="saved-key"
+        rows={8}
+        spellcheck={false}
+        autocomplete="off"
+        value={keyText}
+        disabled={busy}
+        onInput={(event) => setKeyText((event.target as HTMLTextAreaElement).value)}
+        onPaste={() => {
+          // Let the paste land in the field, then clear the clipboard, as Android does.
+          void clearClipboard().then((cleared) => setClipboardNotice(!cleared));
+        }}
+      />
+      {clipboardNotice && <p class="muted">Vault could not clear the clipboard. Clear it yourself when you are done.</p>}
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div class="actions">
+        <button type="submit" disabled={busy}>
+          {busy ? 'Confirming…' : 'Confirm'}
+        </button>
+        <button
+          type="button"
+          class="secondary"
+          disabled={busy}
+          onClick={() => {
+            setError(null);
+            setStep('export');
+          }}
+        >
+          Back
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -196,6 +436,23 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
     void refresh();
   }, []);
 
+  // Android's RootScreen: an owed local backup takes over the app until it is confirmed.
+  const owed = keyList?.pendingLocalBackup[0];
+  const owedKey = owed === undefined ? undefined : keyList?.keys.find((key) => key.createdAt === owed);
+  if (owedKey) {
+    return (
+      <LocalKeyBackup
+        key={owedKey.createdAt}
+        keySummary={owedKey}
+        setState={setState}
+        onDone={() => {
+          setView({ name: 'details', createdAt: owedKey.createdAt });
+          void refresh();
+        }}
+      />
+    );
+  }
+
   if (view.name === 'create') {
     return (
       <NewKey
@@ -211,7 +468,7 @@ export function Keys({ fingerprint, setState }: { fingerprint: string; setState:
 
   if (view.name === 'details') {
     const found = keyList?.keys.find((key) => key.createdAt === view.createdAt);
-    if (found) return <KeyDetails keySummary={found} onBack={() => setView({ name: 'list' })} />;
+    if (found) return <KeyDetails keySummary={found} setState={setState} onBack={() => setView({ name: 'list' })} />;
     if (keyList !== null) {
       return (
         <section class="card">

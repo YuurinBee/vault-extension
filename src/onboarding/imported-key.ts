@@ -123,7 +123,17 @@ export function readContainerHeader(der: Uint8Array): ContainerHeader | null {
 export function validateImportedVaultKey(rawText: string): ImportedKeyResult {
   if (rawText.trim() === '') return { ok: false, error: { code: 'empty-key' } };
   if (isAssociatedKeyExport(rawText)) return { ok: false, error: { code: 'associated-key' } };
+  return validateEncryptedKeyText(rawText);
+}
 
+/**
+ * The structural and work-factor checks alone, for any key's text (Android's
+ * `SshKeyCodec.validateAndNormalizeEncryptedPrivateKey`): used for the Vault
+ * Key after the checks above, and for an associated key's confirm-backup paste.
+ */
+export function validateEncryptedKeyText(
+  rawText: string,
+): { ok: true; container: string } | { ok: false; error: Extract<ImportedKeyError, { code: 'invalid-key' | 'unsupported-rounds' }> } {
   let der: Uint8Array;
   let container: string;
   try {
