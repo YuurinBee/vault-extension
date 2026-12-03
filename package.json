@@ -21,6 +21,7 @@
     "@noble/hashes": "2.0.1",
     "@scure/bip39": "2.0.1",
     "brave-sync-ts": "github:ZenTenApp/brave-sync-ts#v1.0.5",
+    "jsqr": "1.4.0",
     "meltify-ts": "file:../meltify-ts",
     "nostr-tools": "2.23.9",
     "preact": "11.2.0",
@@ -29,9 +30,11 @@
   "devDependencies": {
     "@types/chrome": "0.3.7",
     "@types/node": "22.19.1",
+    "@types/qrcode": "1.5.6",
     "@types/zxcvbn": "4.4.5",
     "esbuild": "0.28.2",
     "playwright-core": "1.65.1",
+    "qrcode": "1.5.4",
     "typescript": "5.9.3",
     "vitest": "5.0.5"
   }

@@ -1,7 +1,7 @@
 /**
- * Setup for a browser with no Vault Key: a choice between Paste VaultKey and
- * Recover VaultKey (`recover.tsx`), as on Android's Get Started screen. Login
- * with QR Code joins them later in M2.
+ * Setup for a browser with no Vault Key: a choice between Login with QR Code
+ * (`qr-scan.tsx`), Paste VaultKey and Recover VaultKey (`recover.tsx`), as on
+ * Android's Get Started screen.
  *
  * Paste VaultKey follows Android's two-step flow (`ui/onboarding/SshSetupScreen.kt`):
  * 1. Paste the encrypted key. It is checked at once, without the passphrase.
@@ -13,6 +13,7 @@ import type { VaultState } from '../../messages.js';
 import { validateImportedVaultKey } from '../../onboarding/imported-key.js';
 import { describeFailure, send } from '../shared/client.js';
 import { StrengthPreview, useStrengthPreview } from './passphrase-preview.js';
+import { QrScanStep } from './qr-scan.js';
 import { RecoverVaultKey } from './recover.js';
 
 /**
@@ -86,11 +87,14 @@ function KeyStep({ onAccepted, onCancel }: { onAccepted: (container: string) => 
   );
 }
 
+/** Step 2 of Paste VaultKey and of Login with QR Code, which differ only in how the key arrived. */
 function PassphraseStep({
+  title,
   container,
   onBack,
   onDone,
 }: {
+  title: string;
   container: string;
   onBack: () => void;
   onDone: (state: VaultState) => void;
@@ -123,7 +127,7 @@ function PassphraseStep({
 
   return (
     <form class="card" onSubmit={submit}>
-      <h2>Paste VaultKey</h2>
+      <h2>{title}</h2>
       <p class="muted">Step 2 of 2. Enter the passphrase that protects your Vault Key.</p>
       <label for="setup-passphrase">Vault Key passphrase</label>
       <input
@@ -161,15 +165,27 @@ function PasteVaultKey({ onCancel, onDone }: { onCancel: () => void; onDone: (st
   // Going back discards it (and the typed passphrase, which lives in PassphraseStep).
   const [container, setContainer] = useState<string | null>(null);
   if (container === null) return <KeyStep onAccepted={setContainer} onCancel={onCancel} />;
-  return <PassphraseStep container={container} onBack={() => setContainer(null)} onDone={onDone} />;
+  return <PassphraseStep title="Paste VaultKey" container={container} onBack={() => setContainer(null)} onDone={onDone} />;
 }
 
-function GetStarted({ onChoose }: { onChoose: (flow: 'paste' | 'recover') => void }) {
+function LoginWithQrCode({ onCancel, onDone }: { onCancel: () => void; onDone: (state: VaultState) => void }) {
+  // The scanned key, checked and as one line of Base64; null while scanning.
+  // Back from the passphrase returns to the scanner, which starts the camera again.
+  const [container, setContainer] = useState<string | null>(null);
+  if (container === null) return <QrScanStep onAccepted={setContainer} onCancel={onCancel} />;
+  return <PassphraseStep title="Login with QR Code" container={container} onBack={() => setContainer(null)} onDone={onDone} />;
+}
+
+function GetStarted({ onChoose }: { onChoose: (flow: 'qr' | 'paste' | 'recover') => void }) {
   return (
     <div class="card">
       <h2>Get started</h2>
       <p class="muted">Bring the Vault Key from the Vault app on your phone to this browser.</p>
       <div class="choices">
+        <button type="button" onClick={() => onChoose('qr')}>
+          Login with QR Code
+        </button>
+        <p class="muted">Scan the VaultKey QR code that the Vault app shows, with this computer’s camera.</p>
         <button type="button" onClick={() => onChoose('paste')}>
           Paste VaultKey
         </button>
@@ -184,8 +200,9 @@ function GetStarted({ onChoose }: { onChoose: (flow: 'paste' | 'recover') => voi
 }
 
 export function SetUpVault({ onDone }: { onDone: (state: VaultState) => void }) {
-  const [flow, setFlow] = useState<'choose' | 'paste' | 'recover'>('choose');
+  const [flow, setFlow] = useState<'choose' | 'qr' | 'paste' | 'recover'>('choose');
   const back = () => setFlow('choose');
+  if (flow === 'qr') return <LoginWithQrCode onCancel={back} onDone={onDone} />;
   if (flow === 'paste') return <PasteVaultKey onCancel={back} onDone={onDone} />;
   if (flow === 'recover') return <RecoverVaultKey onCancel={back} onDone={onDone} />;
   return <GetStarted onChoose={setFlow} />;

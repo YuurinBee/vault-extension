@@ -55,3 +55,5 @@ textarea { font: 0.85rem ui-monospace, monospace; padding: 0.5rem; border: 1px s
 .combination-label { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .combination-row input { text-align: center; font-variant-numeric: tabular-nums; }
 input[aria-invalid="true"] { border-color: var(--error); }
+/* Login with QR Code: the live camera view, mirrored like a selfie view. */
+.qr-preview { width: 100%; max-width: 32rem; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; transform: scaleX(-1); }

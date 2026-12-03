@@ -40,6 +40,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Clock and network check | Before backup writes only | Viewing and exporting stored keys works offline. Same outcomes as Android's `RemoteOperationPrecondition`: offline or a clock more than 2 minutes off blocks; an unreachable time source does not (clarified 2026-12-03) |
 | Record compatibility without Android vectors | Mirror values from the Android sources and tests, read our output with our Android-compatible readers, then pass a real Android round trip before writing for users | Android has no golden vectors for backup records, and `vault-kotlin` is not changed from this repository. `AGENTS.md` reworded to match. Decided 2026-12-03 |
 | Vault Key backup status | Saved per Vault Key fingerprint; quorum stays reached once reached; failed sources are pending; only the failed stage is stored, never error messages | Mirrors Android's setup completion, pending writes and coarse error categories. A missing or unreadable status only makes a run due, which is safe because the writers check before writing. Decided 2026-12-03 |
+| QR decoder | `jsQR` alone, dark-on-light codes only | Changed 2026-12-03 from "`BarcodeDetector` with `jsQR` fallback": Chrome has no `BarcodeDetector` on Windows and Linux desktops, so jsQR would run for most users anyway. One pure-JavaScript decoder behaves the same on every platform and is tested in Node. Adds about 250 KB to the app page's bundle; the worker does not include it. `qrcode` is a dev dependency for drawing test codes (M3's QR export will need an encoder too) |
 | Passphrase policy | Same length and zxcvbn floors as Android (D9), measured with Dropbox `zxcvbn` 4.4.2 | Applies to Paste and Recover. Changed 2026-12-02 from `zxcvbn-ts`: Android's zxcvbn4j ports 4.4.2, and `zxcvbn-ts` changed the dictionaries and scoring, so a passphrase Android accepted could be refused when the same Vault Key is pasted. Costs about 800 KB per bundle (app page and worker) instead of about 400 KB |
 | Work factor | Fixed at 128 for new keys; accept 128–8192 on parse (D12) | No Settings menu |
 | Crypto and SSH | `meltify-ts`, extended with Vault options | No Kotlin port |
@@ -128,7 +129,7 @@ flowchart TD
 | `KeyConsolidationEngine` | New TypeScript module | Port the serial index → restore → backup → verify loop, one mutex, quorum rule |
 | `RemoteOperationPrecondition` | New module | See Architecture |
 | `newKeyCreatedAt`, `KeyService.nextCreatedAt` | New module | Microseconds plus random 1–999 tail, monotonic guard against stored IDs |
-| QR intake (`ImportedKeyValidation`) | `BarcodeDetector` with `jsQR` fallback | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste: `src/onboarding/imported-key.ts` (done 2026-12-02 for Paste) |
+| QR intake (`ImportedKeyValidation`) | `jsQR` 1.4.0 (`src/onboarding/qr-decode.ts`; see Decisions) | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste: `src/onboarding/imported-key.ts` (done 2026-12-02 for Paste, 2026-12-03 for QR) |
 | Compose UI | Preact | Full-tab app plus popup |
 
 Every shared piece must pass the Android golden vectors in `vault-kotlin/app/src/test/resources/golden/` before the extension writes a single backup. Records written by the extension must be byte-compatible with what Android reads, and the reverse.
@@ -191,7 +192,7 @@ No dates yet. Each milestone ends with its gate.
 3. **M2 – Onboarding**
     - [x] Paste VaultKey (2026-12-02): two-step setup screen, key checked before the passphrase, the worker re-checks everything, stores the container and starts an unlocked session. Not yet backed up remotely: Android backs up during setup, and the extension will once the backup writer lands (below).
     - [x] Recover VaultKey (2026-12-03): Get started offers it next to Paste VaultKey. 8 rows of 3 values, checked for range and checksum; the passphrase policy; then every relay and Brave server is read and the first copy that decrypts **and** re-derives the entered words is stored and unlocked, with Android's outcomes and messages. Tested over fakes and in the browser up to the first network request; not yet run against a real Android backup. Adds the two litesync host permissions.
-    - [ ] Login with QR Code.
+    - [x] Login with QR Code (2026-12-03): camera step in the app tab, decoded with jsQR, the paste check on every code (an invalid one is explained while scanning continues), then Paste VaultKey's passphrase step. Tested with Chromium's fake camera playing a QR video; not yet tried with a real webcam and phone screen (see Risks).
     - [x] Passphrase policy and strength preview (2026-12-02).
     - [ ] Vault Key backup with quorum and clock check, including for a Vault Key pasted before the writer existed.
         - [x] Clock and network check (2026-12-03): `src/backup/remote-readiness.ts` and the time-source host permissions. Not called yet; the backup writer will run it before every write.
@@ -220,7 +221,7 @@ No dates yet. Each milestone ends with its gate.
 No product questions are open. These technical risks are checked during the build:
 
 - **Service-worker lifetime:** MV3 stops an idle worker after about 30 s. Partly checked by the M0 spike (2026-11-27, Chromium 1208 headless): a run with 45 s of silence was stopped mid-run, while the same 45 s gap with an extension API call (a `chrome.storage.session` write) every 10 s completed. So the engine must never sit silent for 30 s, and progress or status writes to storage keep it alive. Still to check: a long run with only WebSocket traffic, and a restart mid-run (the engine must resume from persisted state). Offscreen document remains the fallback.
-- **QR scan reliability:** the payload is small enough for a laptop webcam, but test low-resolution cameras in M2; Paste VaultKey is the fallback.
+- **QR scan reliability:** the payload is small enough for a laptop webcam, but test low-resolution cameras in M2; Paste VaultKey is the fallback. Decoding a camera-sized frame with a small code is covered by unit tests, and the whole flow by a fake-camera browser test (2026-12-03); a real webcam pointed at a phone screen (glare, focus, tilt) is still to check by hand.
 - **Sideloaded pilot:** Chrome shows a developer-mode warning and fixes need manual reinstalls until the unlisted listing after M5.
 
 ### Resolved

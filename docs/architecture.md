@@ -29,8 +29,8 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/backup/brave-vault-key-writer.ts` | Writing the Vault Key record to one Brave Sync endpoint (see below). Not called yet |
 | `src/backup/vault-key-backup.ts`, `src/storage/vault-key-backup-status.ts` | One Vault Key backup run over the four default sources, the quorum rule, and the saved backup status (see below). The run is not called yet; Recover VaultKey writes the status |
 | `src/backup/vault-key-recovery.ts` | Recover VaultKey's lookup and ownership check (see below) |
-| `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`) |
-| `src/ui/app/setup.tsx`, `src/ui/app/recover.tsx`, `src/ui/app/passphrase-preview.tsx` | Setup when there is no Vault Key: Get started, Paste VaultKey, Recover VaultKey, and the shared passphrase strength preview |
+| `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`); and the page's QR decoder (`qr-decode.ts`, jsQR) |
+| `src/ui/app/setup.tsx`, `src/ui/app/qr-scan.tsx`, `src/ui/app/recover.tsx`, `src/ui/app/passphrase-preview.tsx` | Setup when there is no Vault Key: Get started, Login with QR Code's camera step, Paste VaultKey, Recover VaultKey, and the shared passphrase strength preview |
 | `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
 | `spike/` | The throwaway M0 [backup spike](backup-spike.md), built separately with `npm run build:spike` |
 
@@ -133,7 +133,7 @@ Built and tested over fakes, not called yet (see "Not wired yet" below).
 
 ## Setup: Paste VaultKey
 
-With no Vault Key stored, the app tab shows **Get started**: Paste VaultKey or Recover VaultKey (Login with QR Code comes later in M2). Paste VaultKey follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
+With no Vault Key stored, the app tab shows **Get started**: Login with QR Code, Paste VaultKey or Recover VaultKey. Paste VaultKey follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
 
 1. **Key.** The user pastes the Vault Key copied from the Android app. The page checks the text at once with `validateImportedVaultKey`, without the passphrase. It accepts a PEM block, bare Base64, JSON, or Android's export text with metadata lines. It refuses blank text, an associated key's export (a `label:` line other than `VaultKey`), anything that is not an encrypted Ed25519 `openssh-key-v1` key passing Android's structural checks, and declared work factors outside 128–8192. After a paste the page tries to clear the clipboard and shows a notice if the browser refuses.
 2. **Passphrase.** A preview, debounced by 250 ms and skipped below 12 characters, shows the two rules (12 characters, zxcvbn score 3 or more), the score, the offline crack time and zxcvbn's advice. The preview never decides anything. **Log in** sends `{ type: 'import-vault-key', keyText, passphrase }`.
@@ -148,6 +148,14 @@ The worker (`SessionManager.importVaultKey`) repeats every check, because it is 
 A weak-passphrase refusal keeps the field filled so the preview can explain it. Any other refusal clears it, as on the unlock screen.
 
 **Not done yet, unlike Android:** the pasted Vault Key is not backed up to the relays and Brave Sync. Android backs it up during setup. The Nostr and Brave Sync writers exist; the extension will back it up once the quorum step calls them later in M2 (plan, milestones).
+
+## Setup: Login with QR Code
+
+The same two steps as Paste VaultKey, with the key read from the QR code the Android app shows (VaultKey → Show VaultKey as QR Code: the export text, error correction M, black on white). It follows `QrScanner.kt` and the QR branch of `SshSetupScreen.kt` in `vault-kotlin`.
+
+**Step 1** (`src/ui/app/qr-scan.tsx`) asks for the camera as soon as it opens, because the user just chose to scan; Chrome asks for permission once per extension, and no manifest permission is needed. The preview is mirrored like a selfie view. Every 200 ms one frame is drawn, scaled to at most 960 px on its longest side, to an offscreen canvas and decoded with jsQR (`src/onboarding/qr-decode.ts`). Only dark-on-light codes are tried, as ZXing does on Android. A decoded text gets the paste check (`validateImportedVaultKey`), at most once a second (Android's result throttle). An invalid code shows why, for example an associated key's code, while the camera keeps looking. A valid one releases the camera and moves to step 2. A refused camera, or one that cannot be opened, shows Android's explanation with Try again and Back. Frames stay in memory, and the camera is released whenever the step goes away.
+
+**Step 2** is Paste VaultKey's passphrase step under the Login with QR Code title, and the worker handles it with the same `import-vault-key` request: nothing in the worker is QR-specific.
 
 ## Setup: Recover VaultKey
 

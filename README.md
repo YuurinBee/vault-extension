@@ -2,7 +2,7 @@
 
 A Chromium (Manifest V3) browser extension that works as a companion to the ZenTen Vault Android app. It logs in to an existing Vault, creates and restores associated SSH keys, and backs them up to the same Nostr relays and Brave Sync servers as the Android app, so both apps share one vault.
 
-> **Plan approved (2026-11-27). M0 closed (2026-11-30). M1 (extension shell) built; its gate passes in automated browser tests. M2 (onboarding) in progress.** A Vault Key can be set up with Paste VaultKey (stored locally; remote backup comes later in M2) or Recover VaultKey (restored from its relay or Brave Sync backup with the Secret Combinations). The extension unlocks it and locks on request, after 5 idle minutes and on browser restart. Login with QR Code and managing keys (M3) are not built yet.
+> **Plan approved (2026-11-27). M0 closed (2026-11-30). M1 (extension shell) built; its gate passes in automated browser tests. M2 (onboarding) in progress.** A Vault Key can be set up with Login with QR Code (scanning the code the Android app shows), Paste VaultKey (both stored locally; remote backup comes later in M2), or Recover VaultKey (restored from its relay or Brave Sync backup with the Secret Combinations). The extension unlocks it and locks on request, after 5 idle minutes and on browser restart. Managing keys (M3) is not built yet.
 
 ## Documentation
 
