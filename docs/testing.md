@@ -49,11 +49,21 @@ npm run typecheck
 | Test file | What it proves |
 | --- | --- |
 | `test/nostr/backup-records.test.ts` | Record contract from `BackupService.kt`: kinds 37801/37802, exactly one `d` tag, `vaultkey` only under 37801, numeric IDs up to 2^63−1 only under 37802, first non-blank `label` wins; rejects other authors, altered content and content encrypted to another key |
-| `test/nostr/relay-fetch.test.ts` | Relay protocol against a scripted fake relay: EOSE, filtering of bad or foreign events, NIP-42 with the AUTH `OK` arriving before or after `CLOSED auth-required:`, a relay that challenges but answers a pre-auth REQ with no events (asked again after auth), a late challenge, rejected or repeated auth, other `CLOSED` reasons, socket errors, and a timeout reported as an error rather than as "no backup" |
+| `test/nostr/relay-fetch.test.ts` | Relay protocol against a scripted fake relay (`test/nostr/fake-relay.ts`, shared with the publish tests): EOSE, filtering of bad or foreign events, NIP-42 with the AUTH `OK` arriving before or after `CLOSED auth-required:`, a relay that challenges but answers a pre-auth REQ with no events (asked again after auth), a late challenge, rejected or repeated auth, other `CLOSED` reasons, socket errors, and a timeout reported as an error rather than as "no backup" |
 | `test/backup/nostr-backup-reader.test.ts` | Both read paths over a fake transport, with the golden encrypted key: each kind is queried under its own identity; Vault Key copies are compared with the local key; associated keys must open with the Vault passphrase; Recover rejects a newer copy that decrypts but belongs to other words and falls back to an older valid one; bad Secret Combinations fail before any network call; results contain no key material |
 | `test/backup/identities.test.ts` | `vkbckp` = `mnemonic(SHA256(SHA256("vkbckp") ‖ seed))`; key identity equals the golden NIP-06 key |
 | `test/crypto/ssh-key-text.test.ts` | `parseVaultKey` accepts PEM, bare Base64, export text with metadata, and JSON, like `SshKeyCodec.decodePem` |
 | `test/live/relays.test.ts` | Opt-in (`npm run test:live`). A random identity reads from kbckp1 and kbckp2 with NIP-42 and gets EOSE; kbckp1 without auth gives `RelayAuthError`. Read-only |
+
+## Nostr backup writing
+
+Android has no golden vectors for backup records, so these follow the rule in `AGENTS.md`: the contract mirrored from the Android source, read back by our Android-compatible readers. A real Android round trip is still to do (plan, M2).
+
+| Test file | What it proves |
+| --- | --- |
+| `test/nostr/vault-key-event.test.ts` | `buildVaultKeyEvent` against `BackupService.buildBackupEvent`: signed kind 37801 by the `vkbckp` identity of the golden key, tags exactly `[["d","vaultkey"]]`, the given `created_at`; content decrypts to the one-line container and equals a standard NIP-44 encryption for a fixed nonce; a fresh nonce each time; read back by `decodeVaultKeyEvent` and accepted by Recover VaultKey's ownership check from the Secret Combinations alone; not readable under the associated-key identity. Refuses PEM, wrapped Base64, unencrypted keys, empty content, bad `created_at` and a mismatched identity |
+| `test/nostr/relay-publish.test.ts` | Publish protocol over the shared fake relay (`test/nostr/fake-relay.ts`): `OK true`; an "already exists" duplicate naming the event; AUTH whether challenged on connect or after `auth-required:`, then a resend on the same connection; rejected AUTH and missing key fail with `RelayAuthError`; plain rejections retried to 3 sends, then `RelayRejectedError` with the relay's reason; a later accepted retry succeeds; timeouts resend to 3 then fail; auth that never completes times out; other events' `OK`s ignored; a dropped connection is `RelayConnectionError`; a tampered copy of a verified event is refused before connecting. `isIdempotentDuplicate` matches Android's rule |
+| `test/backup/nostr-vault-key-writer.test.ts` | `ensureVaultKeyOnRelay` against a storing fake relay: an existing record (as Android wrote it) means nothing is published; the request is kind 37801 by the backup identity with its key for auth; an absent record is written with `created_at` in seconds and confirmed by a second read; records of another kind, ID or with two `d` tags do not count as present; a failed check never writes; failed write and failed or empty read-back are reported by stage; a non-canonical container is refused before publishing; outcomes hold no key material |
 
 ## Brave Sync backup reading
 

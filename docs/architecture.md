@@ -25,6 +25,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
 | `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
+| `src/backup/nostr-vault-key-writer.ts`, `src/nostr/relay-publish.ts` | Writing the Vault Key record to one relay (see below). Not called yet |
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`) |
 | `src/ui/app/setup.tsx` | The setup screen shown when there is no Vault Key |
 | `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
@@ -76,6 +77,22 @@ The page keeps the passphrase only for the unlock call and clears the field what
 The server time is the `Date` header of an uncached `HEAD` to `https://www.google.com/generate_204`, then `https://www.cloudflare.com/`, each with a 10 s limit, plus half the round trip. Android asks `https://cloudflare.com`, which redirects to `www.cloudflare.com`; asking that host directly reads the same server and needs one host permission instead of two. Redirects are refused, so the read stays on a permitted host.
 
 `navigator.onLine` is weaker than Android's "validated internet": `true` only means a network is attached. When it is `true` and no source answers, the result is `time-unverifiable`, the same outcome Android gives for a working network whose time sources are down.
+
+## Nostr Vault Key writer
+
+Built, tested against fake relays, and not called yet: the quorum step will run it for each relay after the clock check.
+
+**The record** (`buildVaultKeyEvent` in `src/nostr/backup-records.ts`) follows `BackupService.buildBackupEvent` in `vault-kotlin`: kind 37801, tags exactly `[["d","vaultkey"]]`, content the stored one-line Base64 container NIP-44 encrypted by the identity to itself, `created_at` in whole seconds, signed by the `vkbckp` backup identity. It refuses any other container text form, and an identity whose public key does not match its private key, before encrypting anything.
+
+**One relay** (`ensureVaultKeyOnRelay`) follows `KeyConsolidationEngine.ensureVaultKeyAtSource`:
+
+1. Ask the relay for the identity's kind-37801 records. If one carries the `vaultkey` ID, the relay already holds the Vault Key: `present`, nothing written. Presence is judged by the record contract, without decrypting, as on Android; only the Vault Key's holder can sign as its backup identity. Because relays keep only the newest record per author and `d` tag, this is what stops a pasted Vault Key from replacing Android's copy.
+2. Only if that check succeeded and found nothing: build and publish the record. A failed check never leads to a write.
+3. Read the relay again. Only a record it serves back counts (`written`); an acknowledged write the relay does not serve is a `verify` failure.
+
+Failures carry the stage (`index`, `write`, `verify`) and the error's class and message, never key material.
+
+**Publishing** (`src/nostr/relay-publish.ts`) follows `NostrRelayService.publishToRelay`: one connection; up to 3 sends of the same event, 8 s each; `OK true` or an `OK false` "already exists" message naming the event's ID is success; an AUTH challenge or `auth-required:` answer is met with a signed kind-22242 event, and the event is resent after the AUTH `OK`; a rejected AUTH fails at once. Unlike Android's Nostr library it does not reconnect a dropped connection; the run marks the relay pending and retries later instead. The event is verified from a fresh JSON copy before sending, because nostr-tools caches its verdict on the object and a spread copy of a verified event keeps the cached `true` even after its fields change.
 
 ## Setup: Paste VaultKey
 

@@ -18,9 +18,16 @@
  *
  * Both kinds are parameterized-replaceable (30000–39999), so a relay keeps
  * only the newest event per author, kind and `d` tag.
+ *
+ * Writing (`buildVaultKeyEvent`) follows `BackupService.buildBackupEvent`.
+ * Android has no golden vectors for these records, so compatibility rests on
+ * the rule in `AGENTS.md`: the contract above, mirrored from the Android
+ * source; the decoders in this file, which follow Android's reader, reading
+ * what the builder writes; and a real Android round trip before user writes.
  */
-import { verifyEvent, type Event } from 'nostr-tools/pure';
-import { decrypt, getConversationKey } from '../crypto/nip44.js';
+import { finalizeEvent, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure';
+import { decrypt, encrypt, getConversationKey } from '../crypto/nip44.js';
+import { validateImportedVaultKey } from '../onboarding/imported-key.js';
 import type { NostrIdentity } from '../backup/identities.js';
 
 export const VAULT_KEY_BACKUP_KIND = 37_801;
@@ -115,4 +122,48 @@ export function decodeAssociatedKeyEvent(event: Event, identity: NostrIdentity):
   } catch {
     return null;
   }
+}
+
+/**
+ * Builds the signed Vault Key record (`BackupService.buildBackupEvent` with
+ * kind 37801), exactly as Android writes it:
+ * - kind 37801, tags exactly `[["d", "vaultkey"]]` (no label: the Vault Key
+ *   record never carries one);
+ * - content: the Vault Key container as one line of standard Base64, NIP-44
+ *   v2 encrypted by the identity to itself;
+ * - `created_at`: the given time in whole seconds;
+ * - signed by `identity`, which must be the Vault Key backup (`vkbckp`)
+ *   identity so the record is recoverable from the Secret Combinations.
+ *
+ * `container` must already be in the stored one-line Base64 form, because the
+ * NIP-44 plaintext is exactly what Android stores and restores. Other text
+ * forms are refused rather than normalized here, so a caller cannot publish
+ * something other than the stored key by accident.
+ *
+ * `nonce` is for tests only: production calls omit it and get a random one.
+ */
+export function buildVaultKeyEvent(
+  container: string,
+  identity: NostrIdentity,
+  createdAtSeconds: number,
+  nonce?: Uint8Array,
+): Event {
+  const checked = validateImportedVaultKey(container);
+  if (!checked.ok || checked.container !== container) {
+    throw new Error('Vault Key backup content must be a supported encrypted key as one line of Base64');
+  }
+  if (!Number.isSafeInteger(createdAtSeconds) || createdAtSeconds <= 0) {
+    throw new RangeError('created_at must be a positive whole number of seconds');
+  }
+  // The content is encrypted to `identity.pubkey` and the event is signed with
+  // `identity.privateKey`; a mismatched pair would publish a record nobody can
+  // read under an unexpected author, so check before doing either.
+  if (getPublicKey(identity.privateKey) !== identity.pubkey) {
+    throw new Error('Identity public key does not match its private key');
+  }
+  const content = encrypt(container, getConversationKey(identity.privateKey, identity.pubkey), nonce);
+  return finalizeEvent(
+    { kind: VAULT_KEY_BACKUP_KIND, tags: [['d', VAULT_KEY_D_TAG]], content, created_at: createdAtSeconds },
+    identity.privateKey,
+  );
 }

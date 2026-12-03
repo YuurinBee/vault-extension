@@ -11,47 +11,11 @@ import {
   RelayConnectionError,
   RelayTimeoutError,
   fetchEventsFromRelay,
-  type WebSocketLike,
 } from '../../src/nostr/relay-fetch.js';
+import { FakeRelay, type Script } from './fake-relay.js';
 
 const KIND = 37_801;
 const URL = 'wss://relay.test';
-
-type Script = (relay: FakeRelay, message: unknown[]) => void;
-
-/** A fake socket that hands every client frame to a script playing the relay. */
-class FakeRelay implements WebSocketLike {
-  readyState = 0;
-  onopen: ((ev: unknown) => void) | null = null;
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-  onerror: ((ev: unknown) => void) | null = null;
-  onclose: ((ev: unknown) => void) | null = null;
-  sent: unknown[][] = [];
-  closed = false;
-
-  constructor(private readonly script: Script, private readonly onConnect?: (relay: FakeRelay) => void) {
-    queueMicrotask(() => {
-      this.readyState = 1;
-      this.onConnect?.(this);
-      this.onopen?.({});
-    });
-  }
-
-  send(data: string): void {
-    const message = JSON.parse(data) as unknown[];
-    this.sent.push(message);
-    queueMicrotask(() => this.script(this, message));
-  }
-
-  close(): void {
-    this.closed = true;
-    this.readyState = 3;
-  }
-
-  push(...frame: unknown[]): void {
-    this.onmessage?.({ data: JSON.stringify(frame) });
-  }
-}
 
 function plainEvent(key: Uint8Array, overrides: Partial<{ kind: number; content: string }> = {}): Event {
   const signed = finalizeEvent(
