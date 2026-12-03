@@ -31,6 +31,7 @@ function PublicKeys({ fingerprint }: { fingerprint: string }) {
               <button
                 type="button"
                 class="secondary small"
+                aria-live="polite"
                 aria-label={`Copy public key of ${name}`}
                 onClick={async () => {
                   await navigator.clipboard.writeText(key.publicKey!);
@@ -65,9 +66,9 @@ function Popup() {
   return (
     <section class="pop">
       <div class="pop-head">
-        <span class="brand">
+        <h1 class="brand" translate={false}>
           ZenTen <span>Vault</span>
-        </span>
+        </h1>
         <span class="status" data-tone={status.tone} data-status={state.status}>
           {status.text}
         </span>

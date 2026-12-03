@@ -36,7 +36,7 @@ Chrome gives extension pages their own body font, so `body` sets `font-family` e
 
 ## Motion and accessibility
 
-No entrance animations; the only motion answers an action (the status dot colour, and text changes such as "Copied"). `prefers-reduced-motion` turns all transitions off. Focus is always visible, inputs have labels, errors use `role="alert"`, and the backup strip uses `aria-live`.
+No entrance animations; the only motion answers an action (the status dot colour, and text changes such as "Copied"). `prefers-reduced-motion` turns all transitions off. Focus is always visible, inputs have labels, errors use `role="alert"`, and the backup strip and copy buttons use `aria-live`. Each page has an `h1` (the brand) and a skip link to the main content; on narrow windows, opening a key moves focus to its details heading. Text contrast is at least 5.5:1 and input borders at least 3:1 in both themes. Brand names and key IDs carry `translate="no"`. The Recover screen's paste handler calls `preventDefault` only to spread 24 pasted numbers over all boxes; any other paste is untouched.
 
 ## Review screenshots
 

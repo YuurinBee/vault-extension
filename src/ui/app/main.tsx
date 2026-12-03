@@ -77,9 +77,9 @@ function TopBar({ state, setState }: { state: VaultState | null; setState: (stat
   return (
     <header class="topbar">
       <div class="topbar-inner">
-        <span class="brand">
+        <h1 class="brand" translate={false}>
           ZenTen <span>Vault</span>
-        </span>
+        </h1>
         {state !== null && status !== null && (
           <div class="topbar-end">
             <span class="status" data-tone={status.tone}>
@@ -122,8 +122,13 @@ function App() {
   }
   return (
     <>
+      <a class="skip-link" href="#main">
+        Skip to content
+      </a>
       <TopBar state={state} setState={setState} />
-      <main class={`page ${width}`}>{screen}</main>
+      <main id="main" class={`page ${width}`}>
+        {screen}
+      </main>
     </>
   );
 }

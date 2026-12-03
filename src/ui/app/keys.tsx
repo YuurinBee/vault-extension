@@ -9,7 +9,7 @@
  * are made by the worker, so their text never reaches the page.
  */
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BackupOverview, KeyList, KeySummary, VaultState } from '../../messages.js';
 import { MAX_KEY_NAME_LENGTH, MIN_KEY_NAME_LENGTH } from '../../keys/key-name.js';
 import { formatKeyCreatedAt } from '../../keys/export-text.js';
@@ -58,7 +58,9 @@ function KeyCard({
   const body = (
     <>
       <span class="key-name">{name}</span>
-      <span class="key-id">{formatKeyId(keySummary.createdAt)}</span>
+      <span class="key-id" translate={false}>
+        {formatKeyId(keySummary.createdAt)}
+      </span>
       <span class="key-meta">
         Created on {dateOnly ? formatCreatedDate(keySummary.createdAt) : formatCreatedAt(keySummary.createdAt)}
       </span>
@@ -94,6 +96,7 @@ function CopyableValue({ label, value }: { label: string; value: string | null }
         <button
           type="button"
           class="secondary small"
+          aria-live="polite"
           aria-label={`Copy ${label}`}
           onClick={async () => {
             await navigator.clipboard.writeText(value);
@@ -203,6 +206,13 @@ function KeyDetails({
 }) {
   const [pending, setPending] = useState<ExportAction | null>(null);
   const [copied, setCopied] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // On a narrow window the details replace the list, so the button that was
+  // focused is gone: move focus to the details heading. Beside the list
+  // (wide) focus stays on the list so arrow and tab navigation keep working.
+  useEffect(() => {
+    if (!window.matchMedia('(min-width: 56rem)').matches) heading.current?.focus();
+  }, []);
   // Set only after the passphrase check, and dropped on Close.
   const [qrText, setQrText] = useState<string | null>(null);
 
@@ -215,7 +225,9 @@ function KeyDetails({
   return (
     <section class="panel">
       <header>
-        <h2>Key Details</h2>
+        <h2 ref={heading} tabIndex={-1}>
+          Key Details
+        </h2>
       </header>
       <KeyCard keySummary={keySummary} large />
       <div class="detail-section">
