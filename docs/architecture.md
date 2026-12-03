@@ -26,6 +26,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/ui/shared/client.ts` | Page helpers: send a request, follow the vault state, report activity |
 | `src/backup/remote-readiness.ts` | The clock and network check that runs before remote backup work (see below). Not called yet |
 | `src/backup/nostr-vault-key-writer.ts`, `src/nostr/relay-publish.ts` | Writing the Vault Key record to one relay (see below). Not called yet |
+| `src/backup/brave-vault-key-writer.ts` | Writing the Vault Key record to one Brave Sync endpoint (see below). Not called yet |
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`) |
 | `src/ui/app/setup.tsx` | The setup screen shown when there is no Vault Key |
 | `src/crypto/`, `src/nostr/`, `src/brave/`, `src/backup/` | Shared crypto and the backup readers from M0. Only `src/crypto/ssh-key.ts` is used by the extension so far |
@@ -94,6 +95,18 @@ Failures carry the stage (`index`, `write`, `verify`) and the error's class and 
 
 **Publishing** (`src/nostr/relay-publish.ts`) follows `NostrRelayService.publishToRelay`: one connection; up to 3 sends of the same event, 8 s each; `OK true` or an `OK false` "already exists" message naming the event's ID is success; an AUTH challenge or `auth-required:` answer is met with a signed kind-22242 event, and the event is resent after the AUTH `OK`; a rejected AUTH fails at once. Unlike Android's Nostr library it does not reconnect a dropped connection; the run marks the relay pending and retries later instead. The event is verified from a fresh JSON copy before sending, because nostr-tools caches its verdict on the object and a spread copy of a verified event keeps the cached `true` even after its fields change.
 
+## Brave Sync Vault Key writer
+
+Built, tested against a fake litesync server, and not called yet: the quorum step will run it for each endpoint after the clock check, with one Sync code per run (the `vkbckp` words plus the 25th word for the run's date).
+
+**One endpoint** (`ensureVaultKeyOnBrave`) follows the same three steps as the Nostr writer, as `KeyConsolidationEngine.ensureVaultKeyAtSource` does with `BraveSyncBackupService`:
+
+1. List the chain's passwords (`listBravePasswords`). A record with URL `https://vaultkey.zenten/`, username `vaultkey` and no note (`backupIdOf`, Android's `keyId`) means the endpoint already holds the Vault Key: `present`, nothing written. A chain with no Nigori record holds nothing. A failed list never leads to a write.
+2. Only then commit one password entry: that URL and username, the stored one-line container as the password, no note. Any other container text form is refused first.
+3. List again. Only a record the endpoint serves back counts (`written`).
+
+**The commit** is `brave-sync-ts`'s `pushPassword`, the same entity Android's `PasswordEntityCodec.create` builds: a new entity (version 0) named after the realm, the Chromium client tag hash, and `PasswordSpecificsData` (HTML scheme, manually added, empty form elements) encrypted with the chain's Nigori keys into both `encrypted` and `encrypted_notes_backup`. Every entry in the commit response must be `SUCCESS`. Like Android's `BravePasswordService.resolveKeys`, `pushPassword` first commits a Nigori record when the chain has none (PBKDF2, custom passphrase, the keybag Android's `NigoriInitializer` writes). That initialization is safe only because `brave-sync-ts` 1.0.5's `fetchNigoriSettings` throws on failed requests, so an unreachable server is never mistaken for an empty chain.
+
 ## Setup: Paste VaultKey
 
 With no Vault Key stored, the app tab shows setup. It follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
@@ -110,6 +123,6 @@ The worker (`SessionManager.importVaultKey`) repeats every check, because it is 
 
 A weak-passphrase refusal keeps the field filled so the preview can explain it. Any other refusal clears it, as on the unlock screen.
 
-**Not done yet, unlike Android:** the pasted Vault Key is not backed up to the relays and Brave Sync. Android backs it up during setup. The extension will once the backup writer lands later in M2 (plan, milestones).
+**Not done yet, unlike Android:** the pasted Vault Key is not backed up to the relays and Brave Sync. Android backs it up during setup. The Nostr and Brave Sync writers exist; the extension will back it up once the quorum step calls them later in M2 (plan, milestones).
 
 To try it, use a test key only: the golden key in `vault-kotlin/app/src/test/resources/golden/crypto-vectors.json` (`keys.encryptedEd25519Pem`) with the passphrase in `test/golden/vectors.ts`. `test/e2e/paste-setup.test.ts` runs the same flow automatically.
