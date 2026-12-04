@@ -25,7 +25,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Product role | Companion to the Android app | Logs in to an existing Vault; not a standalone vault |
 | Browsers | Chromium only (Chrome, Brave, Edge), Manifest V3 | Firefox and Safari later |
 | Distribution | Sideloaded in developer mode through the client pilot; unlisted Chrome Web Store listing after the M5 security review | No store review or automatic updates until then |
-| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. `brave-sync-ts` is pinned to `v1.0.5` (2026-12-03), which carries the GET_UPDATES error fix (`v1.0.4`) and keeps its Node.js DNS fallback out of browser bundles (`v1.0.5`). `meltify-ts` is still a local `file:` link until its branches `feat/kdf-rounds-bounds` (rounds check) and `fix/git-install-build` (`prepare` build, so tags install) are merged and released |
+| Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. `brave-sync-ts` is pinned to `v1.0.5` (2026-12-03), which carries the GET_UPDATES error fix (`v1.0.4`) and keeps its Node.js DNS fallback out of browser bundles (`v1.0.5`). `meltify-ts` is pinned to `v1.11.1`, which carries the rounds check (`feat/kdf-rounds-bounds`) and the `prepare` build that lets tags install (`fix/git-install-build`) |
 | UI framework | Preact | About 4 KB; keeps the bundle small beside the zxcvbn dictionaries |
 | Vault Key setup | Login with QR Code, Paste VaultKey, Recover VaultKey | No Create VaultKey |
 | Associated keys | Create, restore, list, view | New keys reach Android on its next sync |
@@ -127,7 +127,7 @@ flowchart TD
 
 | Android component | Extension source | Work needed |
 | --- | --- | --- |
-| `SshKeyCodec` parse (bcrypt_pbkdf, AES-256-CTR) | `meltify-ts` `parseEncryptedOpenSSHKey`, wrapped by `src/crypto/ssh-key.ts` `parseVaultKey` | Optional `rounds` range added upstream (`meltify-ts` branch `feat/kdf-rounds-bounds`, not yet released); `parseVaultKey` applies 128–8192. Still to confirm: the seed/public-key binding check matches Android |
+| `SshKeyCodec` parse (bcrypt_pbkdf, AES-256-CTR) | `meltify-ts` `parseEncryptedOpenSSHKey`, wrapped by `src/crypto/ssh-key.ts` `parseVaultKey` | Optional `rounds` range added upstream (`meltify-ts` `v1.11.0`); `parseVaultKey` applies 128–8192. Still to confirm: the seed/public-key binding check matches Android |
 | `SshKeyCodec.generateEncrypted` | `meltify-ts` `marshalOpenSSHEd25519Key`, called by `src/keys/key-service.ts` | Done (2026-12-03): 128 rounds and the `createdAt` comment through the existing `rounds` and `comment` options, no upstream change. Same layout as Android (random check ints, 1, 2, 3… padding). One difference: Android adds a full 16-byte block when the private section is already aligned and meltify adds none, but a new key's section is 131 bytes plus its 16-digit ID comment (147), never aligned, so both pad identically. Still to confirm by the M3 gate's Android round trip |
 | `Seedify.toMnemonic` | `meltify-ts` `mnemonic24FromSeed` | None expected; verify with golden vectors |
 | NIP-06 Nostr identity | `meltify-ts` `nostrKeysFromMnemonic` | None expected |
@@ -182,9 +182,9 @@ Same as Android (`vault-kotlin/docs/technical/security-model.md`), minus Secret 
 No dates yet. Each milestone ends with its gate.
 
 1. **M0 – Library work and spike**
-    - [x] Add the 128–8192 rounds range check to `meltify-ts` parsing (2026-11-27): opt-in `rounds` option on branch `feat/kdf-rounds-bounds`, checked before bcrypt; enforced in the extension by `parseVaultKey`. Not yet merged or released upstream; the local `file:` link uses the branch.
+    - [x] Add the 128–8192 rounds range check to `meltify-ts` parsing (2026-11-27): opt-in `rounds` option on branch `feat/kdf-rounds-bounds`, checked before bcrypt; enforced in the extension by `parseVaultKey`. Released in `meltify-ts` `v1.11.0`.
     - [x] Make `meltify-ts` installable as a git-tagged dependency (2026-11-30): branch `fix/git-install-build` adds a `prepare` build script and a `files` list; installing the branch from git gives a working package. `brave-sync-ts` tags already ship `dist/`, so it needs no such change.
-    - [ ] Follow-up, not gating M1: merge and release `meltify-ts` `feat/kdf-rounds-bounds` and `fix/git-install-build`, then replace the `file:../meltify-ts` link with the new `v*` tag.
+    - [x] Merge and release `meltify-ts` `feat/kdf-rounds-bounds` and `fix/git-install-build`, then replace the `file:../meltify-ts` link with the new `v*` tag (2026-12-04): released as `v1.11.1`; the extension pins it.
     - [x] Brave Sync library work (2026-11-30). Endpoints need no change (`serverUrl`); the 25th word and record contract went into the extension instead (see Decisions). One real upstream bug found and fixed on `brave-sync-ts` branch `fix/get-updates-errors`: `fetchNigoriSettings` swallowed every error and no reader checked the server `errorCode`, so an unreachable or throttled server looked like an empty chain.
     - [x] Release `brave-sync-ts` `fix/get-updates-errors` and pin the extension to it (2026-11-30): merged as PR #11, released as `v1.0.4`; unit and live tests pass against the tag. Installing the tag exposed another upstream bug: the generated protobuf files import siblings without `.js`, so Node cannot load `dist/` without a bundler. Fixed on branch `fix/esm-proto-imports`; until it is released, `vitest.config.ts` inlines the package ([testing](testing.md#prerequisites)).
     - [x] Golden-vector test harness against `vault-kotlin/app/src/test/resources/golden/` (2026-11-27): all 109 checks pass; see [testing](testing.md).

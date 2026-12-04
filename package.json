@@ -23,7 +23,7 @@
     "@scure/bip39": "2.0.1",
     "brave-sync-ts": "github:ZenTenApp/brave-sync-ts#v1.0.5",
     "jsqr": "1.4.0",
-    "meltify-ts": "file:../meltify-ts",
+    "meltify-ts": "github:ZenTenApp/meltify-ts#v1.11.1",
     "nostr-tools": "2.23.9",
     "preact": "11.2.0",
     "qrcode": "1.5.4",

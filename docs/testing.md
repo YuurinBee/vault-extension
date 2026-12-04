@@ -14,16 +14,15 @@ npm run typecheck
 ### Prerequisites
 
 - Node.js 20 or newer.
-- Sibling checkouts of `vault-kotlin` and `meltify-ts` next to this repository:
+- A sibling checkout of `vault-kotlin` next to this repository:
 
   ```
   ZenTenApps/
     vault-extension/   (this repository)
     vault-kotlin/      (golden vectors)
-    meltify-ts/        (run `npm ci && npm run build` once)
   ```
 
-  `meltify-ts` is a `file:../meltify-ts` dependency for now, and the rounds check needs its `feat/kdf-rounds-bounds` branch checked out (until that is released), so its `dist/` must be built before `npm install` here. Its release tags can't be installed yet because they contain no built `dist/`. This changes to a git-tagged dependency once `meltify-ts` gains a `prepare` build script (see [plan](plan.md#7-milestones), M0).
+  `meltify-ts` is installed from its `v1.11.1` git tag (over SSH, so GitHub access to `ZenTenApp/meltify-ts` is needed); no sibling checkout is required. The tag carries the 128–8192 rounds check, and its `prepare` script builds `dist/` during `npm install`.
   `brave-sync-ts` is installed from its `v1.0.5` git tag (over SSH, so GitHub access to `ZenTenApp/brave-sync-ts` is needed); no sibling checkout is required. Its generated protobuf files import siblings without a `.js` extension, which Node's ESM resolver rejects, so `vitest.config.ts` lists the package under `server.deps.inline` to let Vite resolve them. The extension bundle is unaffected because esbuild resolves them. Drop the workaround once a release includes upstream branch `fix/esm-proto-imports`.
 - Set `VAULT_KOTLIN_DIR` if `vault-kotlin` is somewhere else.
 - For `npm run test:e2e` only: Playwright's Chromium build, downloaded once with `npx playwright-core install chromium` (about 125 MB, into `~/.cache/ms-playwright`). Google Chrome cannot be used: its stable builds ignore `--load-extension`.
