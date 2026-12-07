@@ -1,6 +1,6 @@
 # Architecture
 
-How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and Vault Key backup, M3's features (key list, details, Create New Key with its mandatory local backup, clipboard and QR export, the popup's public-key copy), and M4's backups: associated-key records, the consolidation engine, the backup runner and the backup status screens. Everything is tested over fakes and in a browser that reaches no server; the hands-on checks against Android and the real servers are still to do (plan, milestones).
+How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and Vault Key backup, M3's features (key list, details, Create New Key with its mandatory local backup, clipboard and QR export, the popup's public-key copy), and M4's backups: associated-key records, the consolidation engine, the backup runner and the backup status screens. Everything is tested over fakes and in a browser that reaches no server; the hands-on checks against Android and the real servers passed on 2026-12-03 (plan, milestones).
 
 ## Building and sideloading
 
