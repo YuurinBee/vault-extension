@@ -5,6 +5,11 @@
 - Backup record formats, key derivation and protocol behavior must stay byte-compatible with the Android app in `vault-kotlin`. Treat its code and `docs/technical/` as the source of truth, and link to them instead of copying them here.
 - Shared crypto must pass the Android golden vectors in `vault-kotlin/app/src/test/resources/golden/`. Record code that has no golden vectors must match values mirrored from the Android sources and tests, must be readable by this repository's Android-compatible readers, and must pass a real Android round trip before it writes backups for users. Never change `vault-kotlin` from this repository.
 
+## Commit messages and releases
+
+- Write every commit subject as a Conventional Commit: `type(scope): description`, with `!` before the colon for a breaking change. Types: `feat`, `fix`, `perf`, `docs`, `chore`, `test`, `refactor`, `ci`, `build`, `style`, `revert`. A push to `main` releases automatically from these subjects, so the type decides the version; see [Releasing](docs/architecture.md#releasing).
+- Never edit the version in `package.json` or `package-lock.json` by hand, and never create `v*` tags by hand (the baseline `v0.0.1` and a later `v1.0.0` are the only exceptions): the release workflow owns them.
+
 ## Code comments
 
 - Add concise explanatory comments for non-obvious code so a beginner can understand what the logic does and why. Cover intent, constraints, invariants, and non-trivial decisions without restating self-evident code. Keep comments accurate and update or remove them when the code changes.

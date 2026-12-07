@@ -11,6 +11,10 @@ npm run test:e2e      # builds the extension and drives it in Chromium (see "Ext
 npm run typecheck
 ```
 
+### CI
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`: `node scripts/lint-commits.mjs <range>` (every new commit subject must be a Conventional Commit; run it yourself with a range such as `origin/main..HEAD`), `npm run typecheck` and `npm test`. It does not run the e2e or live tests. It fetches the git dependencies over HTTPS and checks out the public `vault-kotlin` for the golden vectors (see [Releasing](architecture.md#releasing)). `test/release/commit-format.test.ts` covers the subject rules: type, scope and `!` parsing, the release bot's own commit, and the refusals (plain sentences, unknown types, missing space or description).
+
 ### Prerequisites
 
 - Node.js 20 or newer.

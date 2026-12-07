@@ -1,0 +1,29 @@
+# Shared by ci.yml and release.yml: everything the checks need before they run.
+name: Set up the project
+description: Install Node and the dependencies, and check out the Android repository the golden-vector tests read.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+    # package-lock.json resolves meltify-ts and brave-sync-ts as git+ssh URLs. Both
+    # repositories are public, but a runner has no SSH key, so fetch them over HTTPS.
+    - name: Fetch git dependencies over HTTPS
+      shell: bash
+      run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+    # The golden-vector tests read vault-kotlin/app/src/test/resources/golden/
+    # (see docs/testing.md). The repository is public and is only read.
+    - name: Check out vault-kotlin (golden vectors)
+      uses: actions/checkout@v4
+      with:
+        repository: ZenTenApp/vault-kotlin
+        path: vault-kotlin
+        persist-credentials: false
+    - name: Point the tests at vault-kotlin
+      shell: bash
+      run: echo "VAULT_KOTLIN_DIR=$GITHUB_WORKSPACE/vault-kotlin" >> "$GITHUB_ENV"

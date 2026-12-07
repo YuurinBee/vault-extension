@@ -1,0 +1,53 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "preset": "conventionalcommits",
+        "releaseRules": [
+          { "breaking": true, "release": "minor" },
+          { "type": "feat", "release": "patch" },
+          { "type": "fix", "release": "patch" },
+          { "type": "perf", "release": "patch" },
+          { "type": "docs", "release": false },
+          { "type": "chore", "release": false },
+          { "type": "test", "release": false },
+          { "type": "refactor", "release": false },
+          { "type": "ci", "release": false },
+          { "type": "build", "release": false },
+          { "type": "style", "release": false }
+        ]
+      }
+    ],
+    ["@semantic-release/release-notes-generator", { "preset": "conventionalcommits" }],
+    [
+      "@semantic-release/exec",
+      {
+        "prepareCmd": "node scripts/release-package.mjs ${nextRelease.version}",
+        "successCmd": "case \"${nextRelease.version}\" in 0.*) gh release edit \"v${nextRelease.version}\" --prerelease;; esac"
+      }
+    ],
+    [
+      "@semantic-release/git",
+      {
+        "assets": ["package.json", "package-lock.json"],
+        "message": "chore(release): ${nextRelease.version} [skip ci]"
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          { "path": "dist/vault-extension-*.zip" },
+          { "path": "dist/vault-extension-*.zip.sha256" }
+        ],
+        "releaseBodyTemplate": "<%= nextRelease.notes %>\n\n---\n\n**Installing this build (testers)**\n\n1. Download `vault-extension-<%= nextRelease.version %>.zip` below. To check it, download the `.sha256` file next to it and run `sha256sum -c vault-extension-<%= nextRelease.version %>.zip.sha256`.\n2. Unzip it into a folder that stays put: Chrome reads the extension from that folder.\n3. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the folder.\n\n**Updating:** unzip the new build over the same folder and press the reload icon on the extension's card. Do not remove the extension first: removing it deletes the stored Vault Key.",
+        "successComment": false,
+        "failComment": false,
+        "releasedLabels": false
+      }
+    ]
+  ]
+}
