@@ -156,7 +156,7 @@ export type Request =
   | { type: 'confirm-local-backup'; createdAt: number; keyText: string }
   /** The backup state of the Vault Key and every key. */
   | { type: 'get-backup-status' }
-  /** Back up now: everything (the Vault Key, then every key), or one key. */
+  /** Consolidate Backup (the UI's run-now button): everything (the Vault Key, then every key), or one key. */
   | { type: 'run-backup'; scope: 'all' } | { type: 'run-backup'; scope: 'key'; createdAt: number };
 
 /** `list-keys` answer. */

@@ -1,15 +1,16 @@
 /*
  * Shared by app.html and popup.html. Design notes live in docs/design.md.
  *
- * The palette is the Android app's monochrome Material 3 scheme (see
- * vault-kotlin/.../ui/theme/Color.kt). Colour is kept for meaning only:
- * green = held / unlocked, amber = waiting, red = failed or destructive.
- * The page follows the system light/dark setting.
+ * Every value here comes from the "Vault - [UX" Figma file (phone frames of
+ * 360 x 802; sizes are its 1x values) and the Android app's brand colours
+ * (vault-kotlin/.../ui/theme/Color.kt). The Figma file is dark only, so the
+ * extension is too. Colour carries meaning only: green = held / synced /
+ * unlocked, red = failed or a warning, blue = the Back and Lock links.
  */
 @font-face {
-  font-family: 'Instrument Sans';
-  src: url('fonts/instrument-sans-latin-wght-normal.woff2') format('woff2');
-  font-weight: 400 700;
+  font-family: 'Inter';
+  src: url('fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
   font-display: swap;
 }
 @font-face {
@@ -20,230 +21,281 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  /* Surfaces and ink. */
-  --bg: #f4f4f4;
-  --surface: #ffffff;
-  --sunken: #ececec;
-  --ink: #1b1b1b;
-  --muted: #5a5a5a;
-  --line: #d9d9d9;
-  --line-strong: #8a8a8a;
+  --bg: #121212; /* screen background */
+  --card: #232323; /* cards, dark buttons, dialogs */
+  --line: #3A3A3A; /* separators, borders inside cards */
+  --field: #B2B2B2; /* text field outline */
+  --ink: #FFFFFF; /* titles and text on cards */
+  --soft: #E5E5E5; /* values, field text, labels */
+  --muted: #B6B6B6; /* body text, captions, icons */
+  --action: #D9D9D9; /* main buttons */
+  --action-ink: #121212;
+  --link: #007AFF; /* Back and Lock links */
+  --ok: #62F3B6;
+  --ok-container: #005237;
+  --ok-on-container: #6CFCBE;
+  --bad: #F36262;
+  --focus: #D9D9D9;
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
 
-  /* Primary action: the Android scheme's black on white. */
-  --action: #111111;
-  --action-ink: #ffffff;
-  --focus: #1b1b1b;
-
-  /* Meaning. Each has a text colour and a soft tint, both >= 4.5:1 together. */
-  --ok: #1c6b37;
-  --ok-tint: #e3f2e8;
-  --warn: #8a5300;
-  --warn-tint: #fbefd9;
-  --bad: #ae2f34;
-  --bad-tint: #fde8e7;
-
-  --font-sans: 'Instrument Sans', system-ui, sans-serif;
+  --font-sans: 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
-
-  /* Type scale (1.2 ratio from a 15px body). */
-  --text-sm: 0.8125rem;
-  --text-base: 0.9375rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.5rem;
-
-  --radius: 10px;
-  --radius-sm: 6px;
 
   font-family: var(--font-sans);
   font-size: 16px;
-  line-height: 1.5;
-  font-optical-sizing: auto;
+  line-height: 1.25;
   -webkit-text-size-adjust: 100%;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111111;
-    --surface: #1b1b1b;
-    --sunken: #242424;
-    --ink: #ececec;
-    --muted: #a6a6a6;
-    --line: #333333;
-    --line-strong: #6e6e6e;
-    --action: #ececec;
-    --action-ink: #111111;
-    --focus: #ececec;
-    --ok: #7fd39a;
-    --ok-tint: #17301f;
-    --warn: #e8b650;
-    --warn-tint: #33280f;
-    --bad: #ffb3b1;
-    --bad-tint: #3b1a1b;
-  }
 }
 
 *,
 *::before,
 *::after { box-sizing: border-box; }
 /* Chrome gives extension pages its own body font; set ours explicitly. */
-body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: var(--text-base); }
-h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
-h2 { font-size: var(--text-xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; text-wrap: balance; }
-h2:focus { outline: none; } /* programmatic focus only; keyboard focus rings stay on controls */
-h3 { font-size: var(--text-base); font-weight: 600; }
-p { max-width: 62ch; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-sans); }
+h1, h2, h3, p, ul, ol { margin: 0; }
+h1:focus, h2:focus { outline: none; } /* programmatic focus only; keyboard focus rings stay on controls */
 code, .mono { font-family: var(--font-mono); font-size: 0.875em; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+button { font: inherit; cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: not-allowed; }
 
 /* Keyboard focus is always visible and never relies on colour alone. */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .muted { color: var(--muted); }
-.small { font-size: var(--text-sm); }
-.stack { display: grid; gap: 1rem; align-content: start; }
-.stack-sm { display: grid; gap: 0.5rem; align-content: start; }
-.row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-.row.between { justify-content: space-between; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Visible only while it has keyboard focus. */
-.skip-link { position: absolute; left: 0.75rem; top: 0.5rem; padding: 0.5rem 0.9rem; background: var(--action); color: var(--action-ink); border-radius: var(--radius-sm); transform: translateY(-300%); z-index: 10; }
+.skip-link { position: absolute; left: 0.75rem; top: 0.5rem; padding: 0.5rem 0.9rem; background: var(--action); color: var(--action-ink); border-radius: 8px; transform: translateY(-300%); z-index: 10; }
 .skip-link:focus { transform: none; }
 
-/* ---------- App shell ---------- */
-body.app { min-height: 100vh; }
-.topbar { background: var(--surface); border-bottom: 1px solid var(--line); }
-.topbar-inner { max-width: 64rem; margin: 0 auto; padding: 0.75rem 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.brand { margin: 0; font-weight: 600; letter-spacing: -0.01em; font-size: var(--text-lg); }
-.brand span { color: var(--muted); font-weight: 400; }
-.topbar-end { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; justify-content: flex-end; }
-.topbar-fingerprint { color: var(--muted); font-size: var(--text-sm); }
-.page { max-width: 64rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
-.page.narrow { max-width: 30rem; }
-.page.medium { max-width: 42rem; }
-/* Single-purpose screens inside the wide page (forms, the backup screen). */
-.col { max-width: 40rem; }
+/* ---------- Screen: one phone-width column ---------- */
+/* The Figma frames are 360 wide; the extension uses a 400px column, centred
+   in a tab, filling the popup and a side panel. The main action sits 75px
+   above the bottom, as in the Figma frames. */
+.screen { position: relative; width: 100%; max-width: 400px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; padding: 0 15px 75px; }
+.loading { padding: 120px 15px; text-align: center; color: var(--muted); }
 
-/* ---------- Panels ---------- */
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.5rem; display: grid; gap: 1rem; align-content: start; }
-.panel > header { display: grid; gap: 0.25rem; }
-.panel > header.row { display: flex; align-items: center; }
-.panel-inset { background: var(--sunken); border-radius: var(--radius-sm); padding: 1rem; display: grid; gap: 0.75rem; }
-.divided > * + * { border-top: 1px solid var(--line); padding-top: 1rem; }
+/* Top row: Back (or Lock) on the left, the title in the middle, a control on the right. */
+.nav { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; min-height: 44px; margin-top: 22px; margin-bottom: 22px; }
+.nav-start { justify-self: start; }
+.nav-end { justify-self: end; }
+.nav-title { font-size: 24px; line-height: 29px; font-weight: 700; text-align: center; white-space: nowrap; }
+.link { display: inline-flex; align-items: center; gap: 7px; height: 44px; padding: 0 6px; margin-left: -6px; border: 0; background: none; color: var(--link); font-size: 16px; }
+.link:hover:not(:disabled) { text-decoration: underline; }
+.link:disabled { opacity: 0.45; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: -10px; border: 0; border-radius: 10px; background: none; color: var(--soft); }
+.icon-btn:hover { background: rgba(255, 255, 255, 0.06); }
+
+/* Onboarding-style opening: illustration, title, short text. */
+.hero { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.art { color: var(--muted); flex: none; margin-top: 6px; }
+.hero-title { margin-top: 38px; font-size: 24px; line-height: 29px; font-weight: 400; }
+.lead { margin-top: 10px; max-width: 300px; font-size: 16px; line-height: 19.5px; color: var(--muted); text-align: center; }
+.lead.small { font-size: 12px; line-height: 14.5px; }
+.page-title { margin-top: 0; font-size: 24px; line-height: 29px; font-weight: 700; text-align: center; }
+
+.body { display: flex; flex-direction: column; gap: 16px; margin-top: 26px; }
+/* The main action(s), pinned near the bottom of the column. */
+.bottom { margin-top: auto; padding-top: 32px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* A warning placed right above the main button: 30px clear of it (12px gap + 18px),
+   as the Figma frames place theirs. */
+.bottom-warn { margin-bottom: 18px; }
 
 /* ---------- Buttons ---------- */
-button { font: inherit; font-weight: 500; padding: 0.55rem 1rem; min-height: 2.5rem; border: 1px solid var(--action); border-radius: var(--radius-sm); background: var(--action); color: var(--action-ink); cursor: pointer; justify-self: start; touch-action: manipulation; }
-button:hover:not(:disabled) { filter: brightness(1.15); }
-button.secondary { background: transparent; color: var(--ink); border-color: var(--line-strong); }
-button.secondary:hover:not(:disabled) { background: var(--sunken); filter: none; }
-button.small { min-height: 2rem; padding: 0.25rem 0.65rem; font-size: var(--text-sm); }
-button:disabled { opacity: 0.5; cursor: not-allowed; }
-.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+/* Main button: 240 x 55, centred, light grey with a soft shadow. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 240px; max-width: 100%; height: 55px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--action); color: var(--action-ink); font-size: 18px; box-shadow: var(--shadow); flex: none; }
+.btn.dark { background: var(--card); color: var(--ink); }
+/* The 240 x 40 buttons used inside screens ("Export Key to Clipboard"). */
+.btn.sm { height: 40px; border-radius: 10px; font-size: 16px; }
+.btn:hover:not(:disabled) { filter: brightness(1.07); }
+.btn:disabled { opacity: 0.45; }
+/* Full-width dark choices on Get started. */
+.choice { width: 100%; height: 55px; border: 0; border-radius: 12px; background: var(--card); color: var(--ink); font-size: 16px; }
+.choice:hover { background: #2A2A2A; }
+/* Small light button inside a card (popup copy). */
+.chip-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--action); color: var(--action-ink); font-size: 13px; }
 
 /* ---------- Fields ---------- */
-label { font-weight: 500; }
-input, textarea { font: inherit; width: 100%; padding: 0.55rem 0.7rem; min-height: 2.5rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
-textarea { font-family: var(--font-mono); font-size: 0.8125rem; resize: vertical; line-height: 1.45; }
-input[aria-invalid='true'] { border-color: var(--bad); border-width: 2px; }
-.hint { color: var(--muted); font-size: var(--text-sm); }
-.field { display: grid; gap: 0.35rem; }
+.field { display: flex; flex-direction: column; gap: 10px; }
+.field > label { padding-left: 15px; font-size: 14px; line-height: 17px; color: var(--soft); }
+.input-wrap { position: relative; }
+input, textarea { font: inherit; width: 100%; border: 1px solid var(--field); border-radius: 10px; background: transparent; color: var(--soft); }
+input { height: 55px; padding: 0 20px 0 24px; font-size: 16px; }
+input.secret { padding-right: 60px; font-size: 18px; letter-spacing: 0.04em; }
+textarea { min-height: 132px; padding: 14px 16px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; resize: vertical; }
+input:disabled, textarea:disabled { opacity: 0.6; }
+input[aria-invalid='true'], textarea[aria-invalid='true'] { border-color: var(--bad); }
+.reveal { position: absolute; right: 6px; top: 0; width: 48px; height: 55px; border: 0; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; border-radius: 10px; }
+.hint { padding-left: 15px; font-size: 12px; line-height: 15px; color: var(--muted); }
 
 /* ---------- Messages ---------- */
-.error { color: var(--bad); background: var(--bad-tint); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; max-width: none; }
-.success { color: var(--ok); background: var(--ok-tint); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; max-width: none; }
-.notice { color: var(--warn); background: var(--warn-tint); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; max-width: none; }
-
-/* ---------- Status: a dot plus words, never colour alone ---------- */
-.status { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--text-sm); font-weight: 500; }
-.status::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); flex: none; transition: background-color 0.2s; }
-.status[data-tone='ok']::before { background: var(--ok); }
-.status[data-tone='ok'] { color: var(--ok); }
-.status[data-tone='warn']::before { background: var(--warn); }
-.status[data-tone='warn'] { color: var(--warn); }
-.status[data-tone='bad']::before { background: var(--bad); }
-.status[data-tone='bad'] { color: var(--bad); }
-.status[data-tone='idle'] { color: var(--muted); }
-
-/* ---------- Setup: choices ---------- */
-.choice-list { display: grid; gap: 0.75rem; }
-button.choice { width: 100%; justify-self: stretch; text-align: left; display: grid; gap: 0.15rem; padding: 0.9rem 1rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); }
-button.choice:hover:not(:disabled) { background: var(--sunken); filter: none; }
-button.choice .choice-title { font-weight: 600; }
-button.choice .choice-hint { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
+/* Errors: red text with a triangle, centred, as in the Figma file. */
+.warn { display: flex; justify-content: center; align-items: flex-start; gap: 6px; margin: 0 auto; max-width: 330px; font-size: 12px; line-height: 16px; color: var(--bad); text-align: center; }
+.warn > svg { flex: none; margin-top: 1px; }
+.done { display: flex; justify-content: center; align-items: flex-start; gap: 6px; margin: 0 auto; max-width: 330px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ok); text-align: center; }
+.done > svg { flex: none; margin-top: 2px; }
+/* Information that is neither an error nor a success. */
+.notice { padding: 12px 15px; border-radius: 12px; background: var(--card); color: var(--soft); font-size: 13px; line-height: 18px; }
+.status-line { text-align: center; font-size: 13px; line-height: 18px; color: var(--muted); }
 
 /* ---------- Passphrase strength ---------- */
-.strength { display: grid; gap: 0.35rem; }
-.strength meter { width: 100%; height: 0.6rem; }
-.requirements { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; font-size: var(--text-sm); }
+.strength { display: grid; gap: 6px; padding: 0 15px; }
+.strength meter { width: 100%; height: 6px; }
+.strength p { font-size: 12px; line-height: 16px; color: var(--muted); }
+.requirements { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; line-height: 16px; }
 .requirements .met { color: var(--ok); }
 .requirements .unmet { color: var(--muted); }
 
-/* ---------- Recover VaultKey: 8 rows of 3, like the written-down combinations ---------- */
-.combinations { display: grid; gap: 0.5rem; }
-.combination-row { display: grid; grid-template-columns: 1.75rem repeat(3, minmax(0, 1fr)); gap: 0.5rem; align-items: center; max-width: 24rem; }
-.combination-label { color: var(--muted); text-align: right; font-family: var(--font-mono); font-size: var(--text-sm); }
-.combination-row input { text-align: center; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* ---------- Get started ---------- */
+.brand-mark { width: 160px; height: 200px; margin: 38px auto 0; display: block; }
+.brand-title { margin-top: 15px; text-align: center; font-size: 24px; line-height: 29px; font-weight: 400; }
+.brand-sub { margin-top: 8px; text-align: center; font-size: 16px; line-height: 19.5px; color: var(--muted); }
+.choices { margin-top: 32px; display: flex; flex-direction: column; gap: 6px; }
+.copyright { margin-top: 32px; text-align: center; font-size: 8px; line-height: 10px; color: var(--muted); }
+
+/* ---------- Recover VaultKey: the Secret Combinations dial ---------- */
+/* Matches the Figma "Secret Combinations" frames: three rows show, the middle
+   one lit, the ones above and below fading into the background; nothing above
+   the dial, one quiet hint below. The dial rolls as the user types
+   (recover.tsx); it also scrolls and snaps a row to the middle.
+   Sizes follow the window height between a floor and a cap:
+   --row     one row: 56px on short windows, up to 76px from about 1090px tall
+   --slot    a row plus the gap after it; the dial is 3 slots tall
+   --box     the input inside a row
+   --digits  the typed numbers */
+.combos-screen { padding-bottom: 48px; }
+/* As in the Figma frame: smaller intro text, and the dial just below it. */
+.combos-lead { font-size: 14px; line-height: 19px; max-width: 330px; }
+.dial-area { display: flex; flex-direction: column; align-items: stretch; padding-top: 36px; }
+.dial { --row: clamp(56px, 7vh, 76px); --gap: 10px; --slot: calc(var(--row) + var(--gap)); --box: calc(var(--row) * 0.64); --digits: clamp(20px, calc(var(--row) * 0.34), 26px);
+  position: relative; height: calc(var(--slot) * 3); overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none;
+  /* Top and bottom padding let the first and last rows reach the middle slot. */
+  padding: calc(var(--row) + var(--gap) * 1.5) 0;
+  /* The outer edges fade to nothing, as in the Figma frame. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 36%, #000 64%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 36%, #000 64%, transparent 100%); }
+.dial::-webkit-scrollbar { display: none; }
+.dial-row { display: flex; align-items: center; gap: 10px; height: var(--row); margin-bottom: var(--gap); scroll-snap-align: center; cursor: pointer; }
+.dial-row:last-child { margin-bottom: 0; }
+.dial-row[data-active] { cursor: auto; }
+.combination-label { width: 28px; flex: none; display: flex; align-items: center; font-size: 18px; color: #7A7A7A; font-variant-numeric: tabular-nums; transition: color 160ms; }
+.dial-row[data-active] .combination-label { color: var(--soft); }
+.dial-row[data-done] .combination-label { color: var(--ok); }
+.combination-boxes { flex: 1; min-width: 0; display: flex; align-items: center; height: var(--row); padding: 0 calc(var(--row) * 0.4); border-radius: 10px; background: var(--card); transition: opacity 160ms; }
+.dial-row[data-active] .combination-boxes { background: #292929; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+/* Dimmed rows fade away from the middle: upwards above it, downwards below it. */
+.dial-row[data-pos='above'] .combination-boxes { opacity: 0.3; background: linear-gradient(to top, var(--card), rgba(35, 35, 35, 0)); }
+.dial-row[data-pos='below'] .combination-boxes { opacity: 0.3; background: linear-gradient(to bottom, var(--card), rgba(35, 35, 35, 0)); }
+.combination-boxes .dash { width: 30px; flex: none; text-align: center; color: #4A4A4A; font-size: 18px; }
+.combination-boxes input { flex: 1; min-width: 0; height: var(--box); padding: 0 4px; border: 2px solid transparent; border-radius: 6px; background: var(--bg); color: var(--ink); text-align: center; font-size: var(--digits); font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
+/* The focused box gets a light outline; a box that failed the check, a red one. */
+.combination-boxes input:focus { outline: none; border-color: var(--action); }
+.combination-boxes input[aria-invalid='true'] { border-color: var(--bad); }
+.dial-hint { margin-top: 22px; text-align: center; font-size: 14px; line-height: 19px; color: var(--muted); }
+.toggle { align-self: center; display: inline-flex; align-items: center; gap: 8px; height: 36px; margin: 6px 0 12px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; }
+.toggle:hover { background: rgba(255, 255, 255, 0.06); color: var(--soft); }
 
 /* ---------- Login with QR Code ---------- */
-.qr-frame { position: relative; border-radius: var(--radius-sm); overflow: hidden; background: #000; aspect-ratio: 16 / 9; width: 100%; max-width: 32rem; }
+/* A square preview, as wide as the column allows, with rounded corners. */
+.camera { position: relative; width: 260px; height: 260px; margin: 6px auto 0; border-radius: 16px; overflow: hidden; background: var(--card); display: flex; align-items: center; justify-content: center; flex: none; }
 /* Mirrored like a selfie view; frames are decoded unmirrored. */
 .qr-preview { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
-.qr-frame::after { content: ''; position: absolute; inset: 18% 30%; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 12px; pointer-events: none; }
+.camera::after { content: ''; position: absolute; inset: 55px; border: 3px solid rgba(217, 217, 217, 0.85); border-radius: 14px; pointer-events: none; }
+.camera.off::after { display: none; }
+.camera .art { margin: 0; }
 
-/* ---------- Keys: list and details ---------- */
-.keys-layout { display: grid; gap: 1.5rem; align-items: start; }
-@media (min-width: 56rem) {
-  .keys-layout { grid-template-columns: 22rem minmax(0, 1fr); }
-  .only-narrow { display: none !important; }
-}
-/* Below 56rem one pane shows at a time: the details replace the list. */
-@media (max-width: 55.99rem) {
-  .keys-layout[data-selected='true'] .keys-list-pane { display: none; }
-  .keys-layout[data-selected='false'] .keys-detail-pane { display: none; }
-}
-.backup-strip { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 0.85rem 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 1.5rem; }
-.backup-strip > div { display: grid; gap: 0.15rem; }
-.key-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
-.key-card { display: grid; gap: 0.2rem; width: 100%; text-align: left; padding: 0.85rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-weight: 400; }
-button.key-card { justify-self: stretch; }
-button.key-card:hover:not(:disabled) { background: var(--sunken); filter: none; }
-button.key-card[aria-current='true'] { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+/* ---------- Keys ---------- */
+.month { display: flex; align-items: center; gap: 10px; font-size: 10px; line-height: 12px; color: var(--muted); }
+.month::before, .month::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+/* Bottom padding leaves room for the floating Create New Key button. */
+.key-list { display: flex; flex-direction: column; gap: 12px; padding-bottom: 150px; }
+.key-group { display: flex; flex-direction: column; gap: 12px; }
+.key-group > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+h2.month { font-weight: 400; }
+.key-card { display: flex; flex-direction: column; width: 100%; text-align: left; border: 0; border-radius: 16px; background: var(--card); color: var(--ink); padding: 18px 18px 16px; }
+button.key-card:hover { background: #2A2A2A; }
 .key-card > * { min-width: 0; }
-.key-card.large .key-name { white-space: normal; overflow-wrap: anywhere; }
-.key-name { font-weight: 600; min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The creation ID is the one loud element: big, monospaced, in groups of four. */
-.key-id { font-family: var(--font-mono); font-size: 1.375rem; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; word-spacing: 0.25em; }
-.key-meta { color: var(--muted); font-size: var(--text-sm); }
-.key-card.large { background: transparent; border: 0; padding: 0; }
-.key-card.large .key-id { font-size: clamp(1.3rem, 7.5vw, 2rem); }
+.key-name { display: flex; align-items: center; gap: 7px; min-height: 17px; font-size: 14px; line-height: 17px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key-name svg { color: var(--muted); flex: none; }
+/* The creation ID, in groups of four: the one loud element. */
+.key-id { margin-top: 12px; font-size: clamp(20px, 7.2vw, 28px); line-height: 34px; font-weight: 600; white-space: nowrap; }
+.key-meta { margin-top: 10px; align-self: flex-end; text-align: right; font-size: 11px; line-height: 13px; color: var(--muted); }
+.key-card .chip-btn, .key-card .copied { align-self: flex-start; margin-top: 12px; }
+.copied { display: inline-flex; align-items: center; gap: 6px; height: 32px; font-size: 13px; color: var(--ok); }
+.empty { display: flex; flex-direction: column; gap: 6px; padding: 72px 15px; text-align: center; color: var(--muted); }
+.empty strong { color: var(--ink); font-size: 18px; font-weight: 500; }
+/* The floating Create New Key button over a fade, 75px above the bottom. */
+.fab-zone { position: fixed; left: 0; right: 0; bottom: 0; height: 170px; pointer-events: none; background: linear-gradient(to bottom, rgba(18, 18, 18, 0), var(--bg) 55%); }
+.fab { position: fixed; left: 50%; bottom: 75px; transform: translateX(-50%); font-size: 16px; }
 
-.detail-section { display: grid; gap: 0.4rem; }
-.copyable { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: start; background: var(--sunken); border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; }
-.copyable code { line-height: 1.5; }
-.key-qr { width: 100%; max-width: 22rem; justify-self: center; border-radius: var(--radius-sm); }
-.empty { display: grid; gap: 0.35rem; padding: 2rem 1rem; text-align: center; justify-items: center; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); }
-.empty strong { color: var(--ink); font-weight: 600; }
+/* ---------- Key Details ---------- */
+.section-label { margin: 15px 0 8px 4px; font-size: 12px; line-height: 15px; color: var(--muted); }
+.value-card { display: flex; flex-direction: column; border-radius: 16px; background: var(--card); padding: 13px 17px 4px; }
+.value-card .value { font-size: 14px; line-height: 17px; color: var(--soft); overflow-wrap: anywhere; }
+.value-card .meta { margin-top: 6px; font-size: 12px; line-height: 15px; color: var(--muted); }
+.value-card .icon-btn { align-self: flex-end; width: 36px; height: 36px; margin: 0 -10px 0 0; color: var(--muted); }
+.copy-note { align-self: flex-end; font-size: 11px; color: var(--ok); }
+.actions-center { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 32px; }
+.divider { height: 1px; background: var(--card); margin: 28px 0; flex: none; }
+.section-title { text-align: center; font-size: 24px; line-height: 29px; font-weight: 700; }
+.section-sub { margin-top: 6px; text-align: center; font-size: 12px; line-height: 16px; color: var(--muted); }
 
-/* ---------- Backups: stacked rows, one per source ---------- */
-.sources { list-style: none; margin: 0; padding: 0; display: grid; }
-.source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 1rem; padding: 0.65rem 0; border-top: 1px solid var(--line); }
-.source:first-child { border-top: 0; }
-.source-name { font-weight: 500; }
-.source-kind { color: var(--muted); font-weight: 400; font-size: var(--text-sm); }
-.source-when { grid-column: 1 / -1; color: var(--muted); font-size: var(--text-sm); }
+/* Inline passphrase check before an export. */
+.sheet { display: flex; flex-direction: column; gap: 14px; margin-top: 20px; padding: 18px 15px; border-radius: 16px; background: var(--card); }
+.sheet h2 { font-size: 16px; font-weight: 600; text-align: center; }
+.sheet > p { font-size: 13px; line-height: 18px; color: var(--muted); text-align: center; }
+.sheet input { border-color: var(--line); }
+.sheet .field > label { padding-left: 4px; }
+.sheet-actions { display: flex; justify-content: center; align-items: center; gap: 16px; }
+
+/* The QR code dialog. */
+.scrim { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 15px; background: rgba(0, 0, 0, 0.65); }
+.dialog { width: 320px; max-width: 100%; display: flex; flex-direction: column; align-items: center; padding: 22px 24px 8px; border-radius: 24px; background: var(--card); }
+.dialog h2 { font-size: 18px; line-height: 22px; font-weight: 400; }
+.dialog .key-qr { width: 252px; max-width: 100%; margin-top: 18px; border-radius: 8px; }
+.dialog p { margin-top: 14px; font-size: 11px; line-height: 14px; color: var(--muted); text-align: center; }
+.dialog-actions { align-self: stretch; display: flex; justify-content: flex-end; margin-top: 16px; border-top: 1px solid #393939; }
+.text-btn { height: 40px; padding: 0 8px; border: 0; background: none; color: var(--ink); font-size: 14px; }
+.text-btn:hover { text-decoration: underline; }
+
+/* ---------- Backup status rows ---------- */
+.sources { list-style: none; margin: 16px 0 0; padding: 0; }
+.source { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 6px 13px; }
+.source-name { font-size: 12px; line-height: 16px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-when { grid-column: 1; font-size: 10px; line-height: 13px; color: var(--muted); }
+.state { grid-row: 1 / span 2; grid-column: 2; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; line-height: 14px; color: var(--muted); text-align: right; }
+.state[data-tone='ok'] { color: var(--ok); }
+.state[data-tone='warn'] { color: var(--action); }
+.state[data-tone='bad'] { color: var(--bad); }
+
+/* ---------- Settings: grouped rows ---------- */
+.group { border-radius: 16px; background: var(--card); overflow: hidden; }
+.row-btn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 17px; border: 0; background: none; color: var(--ink); text-align: left; }
+.row-btn + .row-btn { border-top: 1px solid var(--line); }
+.row-btn:hover { background: #2A2A2A; }
+.row-text { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.row-title { font-size: 14px; line-height: 17px; color: var(--soft); }
+.row-sub { font-size: 12px; line-height: 15px; color: var(--muted); }
+.row-btn > svg { color: var(--muted); flex: none; }
+.about { margin-top: 20px; padding: 0 4px; font-size: 12px; line-height: 17px; color: var(--muted); }
+.about code { color: var(--soft); }
 
 /* ---------- Popup ---------- */
-body.popup { width: 20rem; }
-.pop { display: grid; gap: 0.9rem; padding: 1rem; }
-.pop-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
-.pop-head .brand { font-size: var(--text-base); }
-.pop-keys { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--line); }
-.pop-keys li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
-.pop-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.pop-key-name .key-meta { display: block; font-family: var(--font-mono); font-weight: 400; }
-.pop-actions { display: flex; gap: 0.5rem; }
-.pop-actions button { flex: 1; justify-self: stretch; }
+/* The popup uses the same parts at 400px wide. */
+body.popup { width: 400px; }
+.pop { display: flex; flex-direction: column; min-height: 480px; padding: 0 15px 32px; }
+.pop-head { display: flex; align-items: center; gap: 10px; height: 60px; flex: none; }
+.pop-head img { width: 20px; height: 25px; }
+.pop-brand { flex: 1; font-size: 16px; font-weight: 600; }
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 12px; background: var(--card); color: var(--muted); font-size: 11px; font-weight: 500; }
+.chip[data-tone='ok'] { background: var(--ok-container); color: var(--ok-on-container); }
+.pop-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; max-height: 330px; overflow-y: auto; }
+.pop-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; color: var(--muted); font-size: 14px; line-height: 19px; padding: 16px 0; }
+.pop-actions { margin-top: auto; padding-top: 20px; display: flex; justify-content: center; gap: 12px; }
+.pop-actions .btn { flex: 1; width: auto; max-width: 240px; font-size: 16px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

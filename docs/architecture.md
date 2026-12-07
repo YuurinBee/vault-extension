@@ -47,7 +47,7 @@ Releases are cut by GitHub Actions from commit subjects; nobody runs a release l
 | `src/backup/backup-runner.ts`, `src/backup/error-category.ts` | The queue that runs backup jobs one at a time with retries; coarse error categories for the status (see "Backups") |
 | `src/backup/vault-key-recovery.ts` | Recover VaultKey's lookup and ownership check (see below) |
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`); and the page's QR decoder (`qr-decode.ts`, jsQR) |
-| `src/ui/app/setup.tsx`, `src/ui/app/qr-scan.tsx`, `src/ui/app/recover.tsx`, `src/ui/app/passphrase-preview.tsx` | Setup when there is no Vault Key: Get started, Login with QR Code's camera step, Paste VaultKey, Recover VaultKey, and the shared passphrase strength preview |
+| `src/ui/app/setup.tsx`, `src/ui/app/qr-scan.tsx`, `src/ui/app/recover.tsx`, `src/ui/app/passphrase-preview.tsx` | Setup when there is no Vault Key: Get started, Login with QR Code's camera step, Login with VaultKey (paste), Recover VaultKey, and the shared passphrase strength preview |
 | `src/crypto/`, `src/nostr/`, `src/brave/` | Shared crypto, and the Nostr and Brave record contracts, readers and transports used by the backups |
 | `scripts/commit-format.mjs`, `scripts/lint-commits.mjs`, `scripts/release-package.mjs`, `.releaserc.json`, `release/` | The release pipeline (see "Releasing") |
 | `spike/` | The throwaway M0 [backup spike](backup-spike.md), built separately with `npm run build:spike` |
@@ -207,24 +207,24 @@ Since M4 the worker backs up the Vault Key and every associated key to Android's
 4. Statuses are stated again from every index, so a key restored from a later source gets its status at earlier ones.
 5. **Phase 2**, per source: write each key the index proved absent, then index again. Only a key served back counts (`write-confirmed`); a failed or unserved write is `backup-failed` and stays pending.
 
-A **targeted run** (`consolidateKey`, after Create New Key or Back up now on one key) does the same for one key, does not restore others and does not move the hourly clock. The status is saved after every source, so a stopped worker loses at most one source's progress.
+A **targeted run** (`consolidateKey`, after Create New Key or Consolidate Backup on one key) does the same for one key, does not restore others and does not move the hourly clock. The status is saved after every source, so a stopped worker loses at most one source's progress.
 
 **The runner** (`src/backup/backup-runner.ts`) owns when runs happen:
 
-- **Triggers:** unlock queues both cycles if due; Paste and QR setup queue the Vault Key run and a forced key cycle; Recover queues the Vault Key run (if due) and a forced key cycle; Create New Key queues that key; Back up now queues both cycles forced, or one key.
+- **Triggers:** unlock queues both cycles if due; Paste and QR setup queue the Vault Key run and a forced key cycle; Recover queues the Vault Key run (if due) and a forced key cycle; Create New Key queues that key; Consolidate Backup queues both cycles forced, or one key.
 - **One job at a time**, in order, in `backupQueue` (session storage). A repeated job waiting in the queue merges with the earlier one, keeping `force`. Nothing is queued while locked; a lock wipes the queue, and a job running at that moment saves nothing more to the queue.
-- **Retries:** a job blocked by the clock check, a job that throws, and a Vault Key run without quorum wait with backoff (30 s, doubling, at most 15 minutes), each job on its own backoff so others behind it still run. Failed writes of single associated keys are not retried by timer: they are pending, and the next unlock or Back up now runs them, as on Android.
+- **Retries:** a job blocked by the clock check, a job that throws, and a Vault Key run without quorum wait with backoff (30 s, doubling, at most 15 minutes), each job on its own backoff so others behind it still run. Failed writes of single associated keys are not retried by timer: they are pending, and the next unlock or Consolidate Backup runs them, as on Android.
 - **Worker lifetime:** before each job the runner arms the `backup-run` alarm a minute ahead, and calls `chrome.runtime.getPlatformInfo` every 20 s while a job runs, since MV3 stops an idle worker after about 30 s. If the worker is stopped anyway, the alarm starts it and the job runs again; every step is check, write if absent, read back, so repeating is safe. Waiting on a backoff, the same alarm is set for the retry time.
 - The worker broadcasts `backup-changed` when progress or the queue changes; pages ask `get-backup-status` for a `BackupOverview` (sources, activity, the Vault Key's and each key's status per source, no key material).
 
-**The UI** (`src/ui/app/backups.tsx`). The key list shows a summary line (in progress, waiting to retry and why, or the overall state) with a Backups button, and each key card says on how many of the four sources it is backed up. The **Backups** screen lists the Vault Key's status at each source and whether it has quorum, totals for keys, and Back up now. A key's details list its state at each source with the last confirmed time, and Back up now for that key.
+**The UI** (`src/ui/app/backups.tsx`). While the backups need attention (the Vault Key without quorum, a run going, or keys waiting for a retry), the key list shows a note saying so, with a Backups link. The **Backups** screen (also reached from Settings) lists the Vault Key's status at each source and whether it has quorum, totals for keys, and Consolidate Backup. A key's details list its state at each source ("Synced" or what failed) with the last confirmed time, and Consolidate Backup for that key. Consolidate Backup is the Android app's name for what was called Back up now.
 
 ## Setup: Paste VaultKey
 
-With no Vault Key stored, the app tab shows **Get started**: Login with QR Code, Paste VaultKey or Recover VaultKey. Paste VaultKey follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
+With no Vault Key stored, the app tab shows **Get started**: Recover VaultKey, Login with VaultKey (paste the key) or Login with QR Code. Login with VaultKey (called Paste VaultKey before 2026-12-07) follows Android's two steps (`ui/onboarding/SshSetupScreen.kt` and `OnboardingViewModel.kt` in `vault-kotlin`):
 
 1. **Key.** The user pastes the Vault Key copied from the Android app. The page checks the text at once with `validateImportedVaultKey`, without the passphrase. It accepts a PEM block, bare Base64, JSON, or Android's export text with metadata lines. It refuses blank text, an associated key's export (a `label:` line other than `VaultKey`), anything that is not an encrypted Ed25519 `openssh-key-v1` key passing Android's structural checks, and declared work factors outside 128–8192. After a paste the page tries to clear the clipboard and shows a notice if the browser refuses.
-2. **Passphrase.** A preview, debounced by 250 ms and skipped below 12 characters, shows the two rules (12 characters, zxcvbn score 3 or more), the score, the offline crack time and zxcvbn's advice. The preview never decides anything. **Log in** sends `{ type: 'import-vault-key', keyText, passphrase }`.
+2. **Passphrase.** A preview, debounced by 250 ms and skipped below 12 characters, shows the two rules (12 characters, zxcvbn score 3 or more), the score, the offline crack time and zxcvbn's advice. The preview never decides anything. **Login** sends `{ type: 'import-vault-key', keyText, passphrase }`.
 
 The worker (`SessionManager.importVaultKey`) repeats every check, because it is the one that stores the key:
 
@@ -243,7 +243,7 @@ The same two steps as Paste VaultKey, with the key read from the QR code the And
 
 **Step 1** (`src/ui/app/qr-scan.tsx`) asks for the camera as soon as it opens, because the user just chose to scan; Chrome asks for permission once per extension, and no manifest permission is needed. The preview is mirrored like a selfie view. Every 200 ms one frame is drawn, scaled to at most 960 px on its longest side, to an offscreen canvas and decoded with jsQR (`src/onboarding/qr-decode.ts`). Only dark-on-light codes are tried, as ZXing does on Android. A decoded text gets the paste check (`validateImportedVaultKey`), at most once a second (Android's result throttle). An invalid code shows why, for example an associated key's code, while the camera keeps looking. A valid one releases the camera and moves to step 2. A refused camera, or one that cannot be opened, shows Android's explanation with Try again and Back. Frames stay in memory, and the camera is released whenever the step goes away.
 
-**Step 2** is Paste VaultKey's passphrase step under the Login with QR Code title, and the worker handles it with the same `import-vault-key` request: nothing in the worker is QR-specific.
+**Step 2** is the paste flow's passphrase step (titled Enter Passphrase), and the worker handles it with the same `import-vault-key` request: nothing in the worker is QR-specific.
 
 ## Setup: Recover VaultKey
 

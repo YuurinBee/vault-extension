@@ -65,7 +65,7 @@ async function state(page: Page): Promise<VaultState> {
 }
 
 async function unlockThroughUi(page: Page, passphrase: string): Promise<void> {
-  await page.getByLabel('Vault Key passphrase').fill(passphrase);
+  await page.getByLabel('VaultKey Passphrase').fill(passphrase);
   await page.getByRole('button', { name: 'Unlock' }).click();
 }
 
@@ -94,7 +94,7 @@ afterAll(async () => {
 describe('session across restarts (M1 gate)', () => {
   it('starts locked and shows the stored Vault Key', async () => {
     const page = await openApp();
-    await expect.poll(() => page.getByRole('heading', { name: 'Unlock' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'VaultKey Passphrase' }).isVisible()).toBe(true);
     await expect.poll(() => page.locator('code').textContent()).toBe(record.fingerprint);
     expect(await state(page)).toEqual({ status: 'locked', fingerprint: record.fingerprint });
     await page.close();
@@ -104,7 +104,7 @@ describe('session across restarts (M1 gate)', () => {
     const page = await openApp();
     await unlockThroughUi(page, 'not the passphrase');
     await expect.poll(() => page.getByRole('alert').textContent()).toContain('does not open this Vault Key');
-    expect(await page.getByLabel('Vault Key passphrase').inputValue()).toBe('');
+    expect(await page.getByLabel('VaultKey Passphrase').inputValue()).toBe('');
     expect((await state(page)).status).toBe('locked');
     await page.close();
   });
@@ -146,11 +146,11 @@ describe('session across restarts (M1 gate)', () => {
     await expect.poll(() => app.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
     const popup = await context.newPage();
     await popup.goto(await extensionUrl('popup.html'));
-    await expect.poll(() => popup.locator('.status').textContent()).toBe('Unlocked');
+    await expect.poll(() => popup.locator('.chip').textContent()).toBe('Unlocked');
     await popup.getByRole('button', { name: 'Lock' }).click();
-    await expect.poll(() => popup.locator('.status').textContent()).toBe('Locked');
+    await expect.poll(() => popup.locator('.chip').textContent()).toBe('Locked');
     // The worker's state-changed broadcast updates the other page without a reload.
-    await expect.poll(() => app.getByRole('heading', { name: 'Unlock' }).isVisible()).toBe(true);
+    await expect.poll(() => app.getByRole('heading', { name: 'VaultKey Passphrase' }).isVisible()).toBe(true);
     expect(await (await serviceWorker()).evaluate(() => chrome.storage.session.get(null))).toEqual({});
     await popup.close();
     await app.close();

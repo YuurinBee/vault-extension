@@ -6,9 +6,9 @@
  * Jobs, and what starts them (plan, "Session and lock rules"):
  * | Job         | Android                          | Started by                                         |
  * | ----------- | -------------------------------- | -------------------------------------------------- |
- * | `vault-key` | `VaultKeyConsolidationWorker`    | unlock (if due), setup, the user's Back up now      |
- * | `keys`      | `KeyConsolidationWorker` (all)   | unlock (if due), setup, the user's Back up now      |
- * | `key`       | `KeyConsolidationWorker` (one)   | Create New Key, a key's Back up now                 |
+ * | `vault-key` | `VaultKeyConsolidationWorker`    | unlock (if due), setup, Consolidate Backup          |
+ * | `keys`      | `KeyConsolidationWorker` (all)   | unlock (if due), setup, Consolidate Backup          |
+ * | `key`       | `KeyConsolidationWorker` (one)   | Create New Key, a key's Consolidate Backup          |
  *
  * Rules:
  * - **Only while unlocked.** Each job takes the passphrase from the session

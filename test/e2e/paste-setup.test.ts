@@ -34,13 +34,13 @@ async function storage(): Promise<{ local: Record<string, unknown>; session: Rec
 }
 
 async function pasteKey(text: string): Promise<void> {
-  await page.getByLabel('Vault Key', { exact: true }).fill(text);
+  await page.getByLabel('VaultKey', { exact: true }).fill(text);
   await page.getByRole('button', { name: 'Continue' }).click();
 }
 
 async function submitPassphrase(passphrase: string): Promise<void> {
-  await page.getByLabel('Vault Key passphrase').fill(passphrase);
-  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByLabel('VaultKey Passphrase').fill(passphrase);
+  await page.getByRole('button', { name: 'Login', exact: true }).click();
 }
 
 beforeAll(async () => {
@@ -61,29 +61,29 @@ afterAll(async () => {
 
 describe('Paste VaultKey', () => {
   it('shows setup on a browser with no Vault Key', async () => {
-    await expect.poll(() => page.getByRole('heading', { name: 'Get started' }).isVisible()).toBe(true);
-    await page.getByRole('button', { name: 'Paste VaultKey' }).click();
-    await expect.poll(() => page.getByRole('heading', { name: 'Paste VaultKey' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Vault by ZenTen' }).isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'Login with VaultKey' }).click();
+    await expect.poll(() => page.getByRole('heading', { name: 'Login with VaultKey' }).isVisible()).toBe(true);
   });
 
   it('refuses text that is not a supported key, before asking for a passphrase', async () => {
     await pasteKey(cryptoVectors.keys.unencryptedEd25519Pem);
     await expect.poll(() => page.getByRole('alert').textContent()).toContain('not a supported encrypted Ed25519');
-    expect(await page.getByLabel('Vault Key passphrase').count()).toBe(0);
+    expect(await page.getByLabel('VaultKey Passphrase').count()).toBe(0);
   });
 
   it('refuses a passphrase below the strength floor and keeps it for the preview', async () => {
     await pasteKey(goldenPem);
     await submitPassphrase('Password1!');
     await expect.poll(() => page.getByRole('alert').textContent()).toContain('length and strength rules');
-    expect(await page.getByLabel('Vault Key passphrase').inputValue()).toBe('Password1!');
+    expect(await page.getByLabel('VaultKey Passphrase').inputValue()).toBe('Password1!');
     expect((await storage()).local).toEqual({});
   });
 
   it('refuses a strong passphrase that does not open the key, and clears it', async () => {
     await submitPassphrase('Correct1 horse! battery');
     await expect.poll(() => page.getByRole('alert').textContent()).toContain('does not open this Vault Key');
-    expect(await page.getByLabel('Vault Key passphrase').inputValue()).toBe('');
+    expect(await page.getByLabel('VaultKey Passphrase').inputValue()).toBe('');
     expect((await storage()).local).toEqual({});
   });
 
@@ -102,7 +102,7 @@ describe('Paste VaultKey', () => {
 
   it('then locks and unlocks like any stored Vault Key', async () => {
     await page.getByRole('button', { name: 'Lock' }).click();
-    await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
+    await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expect.poll(() => page.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
   });

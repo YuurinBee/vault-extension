@@ -51,7 +51,7 @@ afterAll(async () => {
 describe('Recover VaultKey', () => {
   it('opens from Get started with 8 rows of 3 boxes', async () => {
     await page.getByRole('button', { name: 'Recover VaultKey' }).click();
-    await expect.poll(() => page.getByRole('heading', { name: 'Recover VaultKey' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('heading', { name: 'Secret Combinations' }).isVisible()).toBe(true);
     expect(await page.getByLabel(/^Secret Combination \d, value \d$/).count()).toBe(24);
   });
 
