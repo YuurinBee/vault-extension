@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lintSubject, parseSubject } from '../../scripts/commit-format.mjs';
+import { hasNoBase, lintSubject, parseSubject } from '../../scripts/commit-format.mjs';
 
 describe('commit subject format', () => {
   it('parses type, scope, breaking marker and description', () => {
@@ -29,5 +29,10 @@ describe('commit subject format', () => {
   it('lets merge commits and default reverts through', () => {
     expect(lintSubject('Merge pull request #4 from ZenTenApp/x')).toBeNull();
     expect(lintSubject('Revert "feat: add thing"')).toBeNull();
+  });
+
+  it('recognises the all-zero base GitHub sends for a new branch', () => {
+    expect(hasNoBase('0000000000000000000000000000000000000000..abc123')).toBe(true);
+    expect(hasNoBase('af8abf3..ea33b0f')).toBe(false);
   });
 });

@@ -34,6 +34,15 @@ export function parseSubject(subject) {
   return { type: match[1], scope: match[2] ?? null, breaking: match[3] === '!', description: match[4] };
 }
 
+/**
+ * True when a `base..head` range starts at git's all-zero "no commit" SHA, which
+ * GitHub sends as a push's `before` when a branch or tag is new. There is nothing
+ * to compare against, so the lint has no range to check.
+ */
+export function hasNoBase(range) {
+  return /^0+\.\./.test(range);
+}
+
 /** Returns a human-readable problem with `subject`, or `null` when it is fine. */
 export function lintSubject(subject) {
   // Merge commits are made by GitHub or by git itself, not written by people, and
