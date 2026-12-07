@@ -25,6 +25,7 @@ Every row was decided in the planning session. Record a change to any of them he
 | Product role | Companion to the Android app | Logs in to an existing Vault; not a standalone vault |
 | Browsers | Chromium only (Chrome, Brave, Edge), Manifest V3 | Firefox and Safari later |
 | Releases | Automatic from `main` with semantic versioning derived from Conventional Commits, built and published by GitHub Actions | Decided 2026-12-07. Baseline `v0.0.1`; while the major version is 0, breaking changes bump the minor and `feat`/`fix`/`perf` bump the patch; `v1.0.0` is tagged by hand. Plain `X.Y.Z` (Chrome rejects prerelease suffixes), GitHub pre-release flag while 0.x. Each release attaches the zip and a `.sha256`. `semantic-release` is kept in `release/`, apart from the extension's dependencies. See architecture, "Releasing" |
+| Golden vectors in CI | A committed copy of `vault-kotlin`'s golden folder in `test/golden/android/`, refreshed by `scripts/sync-golden.mjs` | Decided 2026-12-07 (it was to read them in place from a sibling checkout). CI then needs no Android checkout and the vectors cannot be missing. `vault-kotlin` stays the source of truth: `SOURCE.json` records its commit, and `test/golden/android-drift.test.ts` fails whenever a sibling checkout differs, so a regenerated Android set is noticed. Never edit the copy by hand |
 | Distribution | Sideloaded in developer mode through the client pilot; unlisted Chrome Web Store listing after the M5 security review | No store review or automatic updates until then |
 | Repository | New `vault-extension` repository | Consumes `meltify-ts` and `brave-sync-ts` as git-tagged dependencies. `brave-sync-ts` is pinned to `v1.0.5` (2026-12-03), which carries the GET_UPDATES error fix (`v1.0.4`) and keeps its Node.js DNS fallback out of browser bundles (`v1.0.5`). `meltify-ts` is pinned to `v1.11.1`, which carries the rounds check (`feat/kdf-rounds-bounds`) and the `prepare` build that lets tags install (`fix/git-install-build`) |
 | UI framework | Preact | About 4 KB; keeps the bundle small beside the zxcvbn dictionaries |
@@ -143,7 +144,7 @@ flowchart TD
 | QR intake (`ImportedKeyValidation`) | `jsQR` 1.4.0 (`src/onboarding/qr-decode.ts`; see Decisions) | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste: `src/onboarding/imported-key.ts` (done 2026-12-02 for Paste, 2026-12-03 for QR) |
 | Compose UI | Preact | Full-tab app plus popup |
 
-Every shared piece must pass the Android golden vectors in `vault-kotlin/app/src/test/resources/golden/` before the extension writes a single backup. Records written by the extension must be byte-compatible with what Android reads, and the reverse.
+Every shared piece must pass the Android golden vectors in `vault-kotlin/app/src/test/resources/golden/` (kept as a committed copy in `test/golden/android/`, see Decisions) before the extension writes a single backup. Records written by the extension must be byte-compatible with what Android reads, and the reverse.
 
 ## 6. Security model
 

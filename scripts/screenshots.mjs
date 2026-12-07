@@ -16,7 +16,7 @@ import { chromium } from 'playwright-core';
 const root = resolve(import.meta.dirname, '..');
 const extensionDir = resolve(root, 'dist/extension');
 const outDir = resolve(process.argv[2] ?? join(root, 'dist/screenshots'));
-const goldenDir = resolve(process.env.VAULT_KOTLIN_DIR ?? resolve(root, '../vault-kotlin'), 'app/src/test/resources/golden');
+const goldenDir = resolve(root, 'test/golden/android'); // the committed copy of Android's golden vectors
 const vectors = JSON.parse(await readFile(join(goldenDir, 'crypto-vectors.json'), 'utf8'));
 const PEM = vectors.keys.encryptedEd25519Pem;
 const PASSPHRASE = 'phase1-test-passphrase'; // the golden fixture's passphrase (test/golden/vectors.ts)

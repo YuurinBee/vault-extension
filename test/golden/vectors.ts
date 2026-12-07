@@ -1,26 +1,23 @@
 /**
- * Loads the Android golden vectors straight from the `vault-kotlin` checkout.
+ * Loads the Android golden vectors from `test/golden/android/`.
  *
- * The vectors are read in place rather than copied into this repository so the
- * Android app stays the single source of truth: if Android regenerates them,
- * these tests pick up the change on the next run instead of silently testing a
- * stale copy. Set `VAULT_KOTLIN_DIR` when the checkout is not a sibling folder.
+ * That folder is a committed copy of `vault-kotlin`'s golden folder, so the tests
+ * (and CI) need no Android checkout. `vault-kotlin` stays the source of truth:
+ * refresh the copy with `node scripts/sync-golden.mjs` and never edit it by hand.
+ * `android-drift.test.ts` fails when a sibling checkout has newer vectors.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const vaultKotlinDir = resolve(process.env.VAULT_KOTLIN_DIR ?? resolve(repoRoot, '../vault-kotlin'));
-const goldenDir = resolve(vaultKotlinDir, 'app/src/test/resources/golden');
+const goldenDir = resolve(repoRoot, 'test/golden/android');
 
 function loadJson<T>(name: string): T {
   const path = resolve(goldenDir, name);
-  // Fail loudly: a missing checkout must never look like a passing gate.
+  // Fail loudly: a missing file must never look like a passing gate.
   if (!existsSync(path)) {
-    throw new Error(
-      `Golden vector file not found: ${path}. Clone vault-kotlin next to this repository or set VAULT_KOTLIN_DIR.`,
-    );
+    throw new Error(`Golden vector file not found: ${path}. Run: node scripts/sync-golden.mjs`);
   }
   return JSON.parse(readFileSync(path, 'utf8')) as T;
 }
