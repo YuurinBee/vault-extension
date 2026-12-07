@@ -1,6 +1,6 @@
 {
   "name": "vault-extension",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "type": "module",
   "description": "ZenTen Vault companion browser extension (Chromium, Manifest V3).",
