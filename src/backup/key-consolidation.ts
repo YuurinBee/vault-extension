@@ -379,7 +379,7 @@ async function repairSource(
 
 /**
  * The targeted run for one key (`consolidateKey`): after creating a key, or
- * the user's "Back up now" on its details. Restores nothing and changes no
+ * the user's "Consolidate Backup" on its details. Restores nothing and changes no
  * other key's status. A failed index records `unknown` without a pending
  * entry, as on Android: the key may already be stored there, and the next
  * full run checks again.

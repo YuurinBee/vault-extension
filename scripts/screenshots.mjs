@@ -1,6 +1,6 @@
 /**
- * Takes screenshots of every screen of the built extension, in light and dark,
- * for design review. Not part of `npm test`.
+ * Takes screenshots of every screen of the built extension for design review.
+ * The design is dark only (docs/design.md). Not part of `npm test`.
  *
  *   npm run build && node scripts/screenshots.mjs [outDir]
  *
@@ -35,21 +35,18 @@ const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('servi
 const base = new URL('.', worker.url()).toString();
 const page = await context.newPage();
 
-/** Screenshot of the current page in both colour schemes. */
+/** Screenshot of the current page. */
 async function shot(target, name, options = {}) {
-  for (const scheme of ['light', 'dark']) {
-    await target.emulateMedia({ colorScheme: scheme });
-    await target.screenshot({ path: join(outDir, `${name}-${scheme}.png`), ...options });
-  }
+  await target.screenshot({ path: join(outDir, `${name}.png`), ...options });
 }
 
 try {
   await page.goto(`${base}app.html`);
-  await page.getByRole('heading', { name: 'Get started' }).waitFor();
+  await page.getByRole('heading', { name: 'Vault by ZenTen' }).waitFor();
   await shot(page, '01-get-started');
 
   await page.getByRole('button', { name: 'Recover VaultKey' }).click();
-  await page.getByRole('heading', { name: 'Recover VaultKey' }).waitFor();
+  await page.getByRole('heading', { name: 'Secret Combinations' }).waitFor();
   await shot(page, '02-recover', { fullPage: true });
   await page.getByRole('button', { name: 'Back' }).click();
 
@@ -59,15 +56,15 @@ try {
   await shot(page, '03-qr-login');
   await page.getByRole('button', { name: 'Back' }).click();
 
-  await page.getByRole('button', { name: 'Paste VaultKey' }).click();
+  await page.getByRole('button', { name: 'Login with VaultKey' }).click();
   await shot(page, '04-paste-key');
-  await page.getByLabel('Vault Key', { exact: true }).fill(PEM);
+  await page.getByLabel('VaultKey', { exact: true }).fill(PEM);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Vault Key passphrase').fill('Password1!');
+  await page.getByLabel('VaultKey Passphrase').fill('Password1!');
   await page.waitForTimeout(500);
   await shot(page, '05-passphrase-strength');
-  await page.getByLabel('Vault Key passphrase').fill(PASSPHRASE);
-  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByLabel('VaultKey Passphrase').fill(PASSPHRASE);
+  await page.getByRole('button', { name: 'Login', exact: true }).click();
   await page.getByRole('heading', { name: 'Keys' }).waitFor({ timeout: 30_000 });
   await page.waitForTimeout(800);
   await shot(page, '06-keys-empty');
@@ -93,19 +90,25 @@ try {
   await page.waitForTimeout(800);
   await shot(page, '10-key-details', { fullPage: true });
 
-  // Narrow window: one pane at a time.
-  await page.setViewportSize({ width: 420, height: 900 });
+  // A narrow window, about the width of a side panel.
+  await page.setViewportSize({ width: 400, height: 900 });
   await shot(page, '11-key-details-narrow', { fullPage: true });
   await page.setViewportSize({ width: 1200, height: 800 });
 
-  await page.getByRole('button', { name: 'Backups', exact: true }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('heading', { name: 'Keys' }).waitFor();
+  await shot(page, '11b-keys');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('heading', { name: 'Settings' }).waitFor();
+  await shot(page, '11c-settings');
+  await page.getByRole('button', { name: /^Backups/ }).click();
   await page.getByRole('heading', { name: 'Backups' }).waitFor();
   await page.waitForTimeout(500);
   await shot(page, '12-backups', { fullPage: true });
 
   // The popup, unlocked, then locked.
   const popup = await context.newPage();
-  await popup.setViewportSize({ width: 320, height: 360 });
+  await popup.setViewportSize({ width: 400, height: 560 });
   await popup.goto(`${base}popup.html`);
   await popup.getByRole('button', { name: /Copy public key/ }).waitFor();
   await shot(popup, '13-popup-unlocked', { fullPage: true });
@@ -114,7 +117,7 @@ try {
   await shot(popup, '14-popup-locked', { fullPage: true });
 
   await page.bringToFront();
-  await page.getByLabel('Vault Key passphrase').waitFor();
+  await page.getByLabel('VaultKey Passphrase').waitFor();
   await shot(page, '15-unlock');
   console.log(`Screenshots written to ${outDir}`);
 } finally {

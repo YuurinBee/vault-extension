@@ -62,12 +62,13 @@ async function openWithCamera(qrText: string, allowCamera = true): Promise<{ pag
 describe('Login with QR Code', () => {
   it('scans the Vault Key code, releases the camera, and opens the Vault with the passphrase', async () => {
     const { page, worker } = await openWithCamera(exportText('VaultKey'));
-    await expect.poll(() => page.getByLabel('Vault Key passphrase').isVisible()).toBe(true);
-    expect(await page.getByRole('heading', { name: 'Login with QR Code' }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByLabel('VaultKey Passphrase').isVisible()).toBe(true);
+    // The scan step hands over to the shared passphrase step.
+    expect(await page.getByRole('heading', { name: 'Enter Passphrase' }).isVisible()).toBe(true);
     expect(await page.locator('video').count()).toBe(0);
 
-    await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
-    await page.getByRole('button', { name: 'Log in' }).click();
+    await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
+    await page.getByRole('button', { name: 'Login', exact: true }).click();
     await expect.poll(() => page.getByRole('button', { name: 'Lock' }).isVisible()).toBe(true);
     const local = await worker.evaluate(() => chrome.storage.local.get(null));
     expect(local[VAULT_KEY_STORAGE_KEY]).toEqual({ version: 1, container, fingerprint: cryptoVectors.vectors[0]!.sshFingerprint });

@@ -1,11 +1,16 @@
 /**
  * The full-tab app (`app.html`): setup when the browser has no Vault Key,
  * the lock screen, and the associated keys once unlocked.
+ *
+ * Each state is one phone-width screen from the Figma file (see
+ * `../shared/ui.tsx`). There is no top bar: the lock state shows as the screen
+ * itself, and Lock sits on the Keys screen and in Settings.
  */
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import type { VaultState } from '../../messages.js';
 import { describeFailure, send, useActivityReporting, useVaultState } from '../shared/client.js';
+import { Hero, Nav, PasswordField, Warning } from '../shared/ui.js';
 import { Keys } from './keys.js';
 import { SetUpVault } from './setup.js';
 
@@ -34,73 +39,36 @@ function UnlockForm({ fingerprint, onUnlocked }: { fingerprint: string; onUnlock
   };
 
   return (
-    <form class="panel" onSubmit={submit}>
-      <header>
-        <h2>Unlock</h2>
-        <p class="muted">
-          Vault Key <code>{fingerprint}</code>
-        </p>
-      </header>
-      <div class="field">
-        <label for="passphrase">Vault Key passphrase</label>
-        <input
+    <form class="screen" onSubmit={submit}>
+      {/* No Back on the lock screen: there is nowhere to go back to. */}
+      <Nav />
+      <Hero art="padlock" title="VaultKey Passphrase">
+        Your passphrase is not stored in this browser. Enter it to unlock the vault for this session.
+      </Hero>
+      <div class="body">
+        <PasswordField
           id="passphrase"
-          type="password"
-          autocomplete="off"
-          autofocus
+          label="VaultKey Passphrase"
           value={passphrase}
           disabled={busy}
-          onInput={(event) => setPassphrase((event.target as HTMLInputElement).value)}
+          autofocus
+          invalid={error !== null}
+          onInput={(value) => {
+            setPassphrase(value);
+            setError(null);
+          }}
         />
-      </div>
-      {error && (
-        <p class="error" role="alert">
-          {error}
+        {error && <Warning>{error}</Warning>}
+        <p class="status-line">
+          Vault Key <code>{fingerprint}</code>
         </p>
-      )}
-      <button type="submit" disabled={busy}>
-        {busy ? 'Unlocking…' : 'Unlock'}
-      </button>
-    </form>
-  );
-}
-
-const STATUS = {
-  'no-vault': { text: 'Not set up', tone: 'idle' },
-  locked: { text: 'Locked', tone: 'idle' },
-  unlocked: { text: 'Unlocked', tone: 'ok' },
-} as const;
-
-/** The persistent top bar: name, lock state, and Lock while unlocked. */
-function TopBar({ state, setState }: { state: VaultState | null; setState: (state: VaultState) => void }) {
-  const status = state === null ? null : STATUS[state.status];
-  return (
-    <header class="topbar">
-      <div class="topbar-inner">
-        <h1 class="brand" translate={false}>
-          ZenTen <span>Vault</span>
-        </h1>
-        {state !== null && status !== null && (
-          <div class="topbar-end">
-            <span class="status" data-tone={status.tone}>
-              {status.text}
-            </span>
-            {state.status === 'unlocked' && (
-              <button
-                type="button"
-                class="secondary small"
-                onClick={async () => {
-                  const response = await send({ type: 'lock' });
-                  if (response.ok) setState(response.state);
-                }}
-              >
-                Lock
-              </button>
-            )}
-          </div>
-        )}
       </div>
-    </header>
+      <div class="bottom">
+        <button type="submit" class="btn" disabled={busy}>
+          {busy ? 'Unlocking…' : 'Unlock'}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -109,26 +77,21 @@ function App() {
   useActivityReporting(state?.status === 'unlocked');
 
   let screen;
-  let width = 'narrow';
   if (state === null) {
-    screen = <p class="muted">Loading…</p>;
+    screen = <p class="loading">Loading…</p>;
   } else if (state.status === 'no-vault') {
     screen = <SetUpVault onDone={setState} />;
   } else if (state.status === 'locked') {
     screen = <UnlockForm fingerprint={state.fingerprint} onUnlocked={setState} />;
   } else {
     screen = <Keys fingerprint={state.fingerprint} setState={setState} />;
-    width = 'wide';
   }
   return (
     <>
       <a class="skip-link" href="#main">
         Skip to content
       </a>
-      <TopBar state={state} setState={setState} />
-      <main id="main" class={`page ${width}`}>
-        {screen}
-      </main>
+      <main id="main">{screen}</main>
     </>
   );
 }

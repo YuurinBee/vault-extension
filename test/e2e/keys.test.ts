@@ -59,11 +59,11 @@ beforeAll(async () => {
   page = await context.newPage();
   await page.goto(new URL('app.html', (await serviceWorker()).url()).toString());
 
-  await page.getByRole('button', { name: 'Paste VaultKey' }).click();
-  await page.getByLabel('Vault Key', { exact: true }).fill(cryptoVectors.keys.encryptedEd25519Pem);
+  await page.getByRole('button', { name: 'Login with VaultKey' }).click();
+  await page.getByLabel('VaultKey', { exact: true }).fill(cryptoVectors.keys.encryptedEd25519Pem);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
-  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
+  await page.getByRole('button', { name: 'Login', exact: true }).click();
   // expect.poll only works inside tests; bcrypt can take a few seconds here.
   await page.getByRole('heading', { name: 'Keys' }).waitFor({ timeout: 30_000 });
 });
@@ -167,9 +167,9 @@ describe('associated keys', () => {
     await expect.poll(() => page.getByText('Could not check (could not connect)').count()).toBe(4);
     // Each source row says when a copy was last confirmed.
     expect(await page.getByText('Last confirmed: never').count()).toBe(4);
-    await page.getByRole('button', { name: 'Back up now' }).click();
+    await page.getByRole('button', { name: 'Consolidate Backup' }).click();
     // Queued again, and it fails the same way; the page follows the worker.
-    await expect.poll(() => page.getByRole('button', { name: 'Back up now' }).isEnabled()).toBe(true);
+    await expect.poll(() => page.getByRole('button', { name: 'Consolidate Backup' }).isEnabled()).toBe(true);
     expect(await page.getByRole('alert').count()).toBe(0);
   });
 
@@ -216,10 +216,11 @@ describe('associated keys', () => {
   });
 
   it('lists the new key and keeps it after locking and unlocking', async () => {
-    // The list sits beside the details on a wide window, so there is nothing to go back to.
+    // Key Details is its own screen (Figma layout), so go back to the list first.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect.poll(() => page.getByRole('button', { name: /^Work laptop,/ }).isVisible()).toBe(true);
     await page.getByRole('button', { name: 'Lock' }).click();
-    await page.getByLabel('Vault Key passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
+    await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expect.poll(() => page.getByRole('button', { name: /^Work laptop,/ }).isVisible()).toBe(true);
   });

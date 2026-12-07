@@ -8,7 +8,7 @@ A Chromium (Manifest V3) browser extension that works as a companion to the ZenT
 
 - [Plan](docs/plan.md): decisions, scope, architecture, code reuse, security model, milestones and risks.
 - [Architecture](docs/architecture.md): what is implemented: build and sideloading, source layout, manifest, storage, the session and idle lock, keys, and backups.
-- [Design](docs/design.md): the visual system (tokens, type, components), the app shell and popup layouts, the bundled fonts and their licences, and how to take review screenshots.
+- [Design](docs/design.md): the visual system from the "Vault - [UX" Figma file (tokens, type, components), every screen and the popup, the bundled fonts and their licences, and how to take review screenshots.
 - [Testing](docs/testing.md): how to run the tests, the Android golden-vector gate and its prerequisites.
 - [Backup spike](docs/backup-spike.md): the M0 spike that reads Android-written backups from the Nostr relays and Brave Sync servers in an MV3 service worker, how to run it, and what it found.
 

@@ -1,9 +1,11 @@
 /**
- * Setup for a browser with no Vault Key: a choice between Login with QR Code
- * (`qr-scan.tsx`), Paste VaultKey and Recover VaultKey (`recover.tsx`), as on
- * Android's Get Started screen.
+ * Setup for a browser with no Vault Key: a choice between Recover VaultKey
+ * (`recover.tsx`), Login with VaultKey (paste) and Login with QR Code
+ * (`qr-scan.tsx`), as on Android's Get Started screen and the Figma
+ * "Initial Login" frame. The extension cannot create a VaultKey, so that
+ * choice is not offered.
  *
- * Paste VaultKey follows Android's two-step flow (`ui/onboarding/SshSetupScreen.kt`):
+ * Login with VaultKey follows Android's two-step flow (`ui/onboarding/SshSetupScreen.kt`):
  * 1. Paste the encrypted key. It is checked at once, without the passphrase.
  * 2. Enter the passphrase that protects it. A strength preview explains the
  *    policy as the user types; the worker re-checks everything on submit.
@@ -12,6 +14,7 @@ import { useState } from 'preact/hooks';
 import type { VaultState } from '../../messages.js';
 import { validateImportedVaultKey } from '../../onboarding/imported-key.js';
 import { clearClipboard, describeFailure, send } from '../shared/client.js';
+import { Copyright, Hero, Nav, PasswordField, Warning } from '../shared/ui.js';
 import { StrengthPreview, useStrengthPreview } from './passphrase-preview.js';
 import { QrScanStep } from './qr-scan.js';
 import { RecoverVaultKey } from './recover.js';
@@ -33,62 +36,45 @@ function KeyStep({ onAccepted, onCancel }: { onAccepted: (container: string) => 
   };
 
   return (
-    <form class="panel" onSubmit={submit}>
-      <header>
-        <h2>Paste VaultKey</h2>
-        <p class="muted">
-          Step 1 of 2. In the Vault app on your phone, copy your Vault Key, then paste it here. It stays encrypted: the
-          passphrase comes next.
-        </p>
-      </header>
-      <div class="field">
-      <label for="vault-key-text">Vault Key</label>
-      <textarea
-        id="vault-key-text"
-        rows={6}
-        spellcheck={false}
-        autocomplete="off"
-        value={text}
-        onInput={(event) => {
-          setText((event.target as HTMLTextAreaElement).value);
-          setError(null);
-        }}
-        onPaste={() => {
-          // Let the paste land in the field, then clear the clipboard.
-          void clearClipboard().then((cleared) => setClipboardNotice(!cleared));
-        }}
-      />
+    <form class="screen" onSubmit={submit}>
+      <Nav onBack={onCancel} />
+      <Hero art="clipboard" title="Login with VaultKey">
+        Copy your VaultKey in the Vault app on your phone, then paste it below. It stays encrypted: the passphrase comes next.
+      </Hero>
+      <div class="body">
+        <div class="field">
+          <label for="vault-key-text">VaultKey</label>
+          <textarea
+            id="vault-key-text"
+            rows={6}
+            spellcheck={false}
+            autocomplete="off"
+            value={text}
+            aria-invalid={error !== null ? 'true' : undefined}
+            onInput={(event) => {
+              setText((event.target as HTMLTextAreaElement).value);
+              setError(null);
+            }}
+            onPaste={() => {
+              // Let the paste land in the field, then clear the clipboard.
+              void clearClipboard().then((cleared) => setClipboardNotice(!cleared));
+            }}
+          />
+        </div>
+        {clipboardNotice && <p class="notice">Vault could not clear the clipboard. Clear it yourself when you are done.</p>}
+        {error && <Warning>{error}</Warning>}
       </div>
-      {clipboardNotice && <p class="notice">Vault could not clear the clipboard. Clear it yourself when you are done.</p>}
-      {error && (
-        <p class="error" role="alert">
-          {error}
-        </p>
-      )}
-      <div class="actions">
-        <button type="submit" disabled={text.trim() === ''}>
+      <div class="bottom">
+        <button type="submit" class="btn" disabled={text.trim() === ''}>
           Continue
-        </button>
-        <button type="button" class="secondary" onClick={onCancel}>
-          Back
         </button>
       </div>
     </form>
   );
 }
 
-/** Step 2 of Paste VaultKey and of Login with QR Code, which differ only in how the key arrived. */
-function PassphraseStep({
-  title,
-  container,
-  onBack,
-  onDone,
-}: {
-  title: string;
-  container: string;
-  onBack: () => void;
-  onDone: (state: VaultState) => void;
-}) {
+/** Step 2 of Login with VaultKey and of Login with QR Code, which differ only in how the key arrived. */
+function PassphraseStep({ container, onBack, onDone }: { container: string; onBack: () => void; onDone: (state: VaultState) => void }) {
   const [passphrase, setPassphrase] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,38 +102,30 @@ function PassphraseStep({
   };
 
   return (
-    <form class="panel" onSubmit={submit}>
-      <header>
-        <h2>{title}</h2>
-        <p class="muted">Step 2 of 2. Enter the passphrase that protects your Vault Key.</p>
-      </header>
-      <div class="field">
-        <label for="setup-passphrase">Vault Key passphrase</label>
-        <input
+    <form class="screen" onSubmit={submit}>
+      <Nav onBack={onBack} backDisabled={busy} />
+      <Hero art="lockarrow" title="Enter Passphrase">
+        Enter the passphrase that protects your VaultKey.
+      </Hero>
+      <div class="body">
+        <PasswordField
           id="setup-passphrase"
-          type="password"
-          autocomplete="off"
-          autofocus
+          label="VaultKey Passphrase"
           value={passphrase}
           disabled={busy}
-          onInput={(event) => {
-            setPassphrase((event.target as HTMLInputElement).value);
+          autofocus
+          invalid={error !== null}
+          onInput={(value) => {
+            setPassphrase(value);
             setError(null);
           }}
         />
+        <StrengthPreview passphrase={passphrase} strength={strength} />
+        {error && <Warning>{error}</Warning>}
       </div>
-      <StrengthPreview passphrase={passphrase} strength={strength} />
-      {error && (
-        <p class="error" role="alert">
-          {error}
-        </p>
-      )}
-      <div class="actions">
-        <button type="submit" disabled={busy || passphrase === ''}>
-          {busy ? 'Opening…' : 'Log in'}
-        </button>
-        <button type="button" class="secondary" disabled={busy} onClick={onBack}>
-          Back
+      <div class="bottom">
+        <button type="submit" class="btn" disabled={busy || passphrase === ''}>
+          {busy ? 'Opening…' : 'Login'}
         </button>
       </div>
     </form>
@@ -159,37 +137,46 @@ function PasteVaultKey({ onCancel, onDone }: { onCancel: () => void; onDone: (st
   // Going back discards it (and the typed passphrase, which lives in PassphraseStep).
   const [container, setContainer] = useState<string | null>(null);
   if (container === null) return <KeyStep onAccepted={setContainer} onCancel={onCancel} />;
-  return <PassphraseStep title="Paste VaultKey" container={container} onBack={() => setContainer(null)} onDone={onDone} />;
+  return <PassphraseStep container={container} onBack={() => setContainer(null)} onDone={onDone} />;
 }
 
-function LoginWithQrCode({ onCancel, onDone }: { onCancel: () => void; onDone: (state: VaultState) => void }) {
+function LoginWithQrCode({
+  onCancel,
+  onPasteInstead,
+  onDone,
+}: {
+  onCancel: () => void;
+  onPasteInstead: () => void;
+  onDone: (state: VaultState) => void;
+}) {
   // The scanned key, checked and as one line of Base64; null while scanning.
   // Back from the passphrase returns to the scanner, which starts the camera again.
   const [container, setContainer] = useState<string | null>(null);
-  if (container === null) return <QrScanStep onAccepted={setContainer} onCancel={onCancel} />;
-  return <PassphraseStep title="Login with QR Code" container={container} onBack={() => setContainer(null)} onDone={onDone} />;
+  if (container === null) return <QrScanStep onAccepted={setContainer} onCancel={onCancel} onPasteInstead={onPasteInstead} />;
+  return <PassphraseStep container={container} onBack={() => setContainer(null)} onDone={onDone} />;
 }
 
 function GetStarted({ onChoose }: { onChoose: (flow: 'qr' | 'paste' | 'recover') => void }) {
   return (
-    <div class="panel">
-      <header>
-        <h2>Get started</h2>
-        <p class="muted">Bring the Vault Key from the Vault app on your phone to this browser.</p>
-      </header>
-      <div class="choice-list">
-        <button type="button" class="choice" onClick={() => onChoose('qr')}>
-          <span class="choice-title">Login with QR Code</span>
-          <span class="choice-hint">Scan the VaultKey QR code that the Vault app shows, with this computer’s camera.</span>
+    <div class="screen">
+      <img class="brand-mark" src="vault-mark.svg" alt="" />
+      <h1 class="brand-title" translate={false}>
+        Vault by ZenTen
+      </h1>
+      <p class="brand-sub">Self-Custody SSH Key Manager</p>
+      <div class="choices">
+        <button type="button" class="choice" onClick={() => onChoose('recover')}>
+          Recover VaultKey
         </button>
         <button type="button" class="choice" onClick={() => onChoose('paste')}>
-          <span class="choice-title">Paste VaultKey</span>
-          <span class="choice-hint">Copy your Vault Key in the Vault app and paste it here.</span>
+          Login with VaultKey
         </button>
-        <button type="button" class="choice" onClick={() => onChoose('recover')}>
-          <span class="choice-title">Recover VaultKey</span>
-          <span class="choice-hint">Restore it from its backup with your 8 Secret Combinations.</span>
+        <button type="button" class="choice" onClick={() => onChoose('qr')}>
+          Login with QR Code
         </button>
+      </div>
+      <div class="bottom">
+        <Copyright />
       </div>
     </div>
   );
@@ -198,7 +185,7 @@ function GetStarted({ onChoose }: { onChoose: (flow: 'qr' | 'paste' | 'recover')
 export function SetUpVault({ onDone }: { onDone: (state: VaultState) => void }) {
   const [flow, setFlow] = useState<'choose' | 'qr' | 'paste' | 'recover'>('choose');
   const back = () => setFlow('choose');
-  if (flow === 'qr') return <LoginWithQrCode onCancel={back} onDone={onDone} />;
+  if (flow === 'qr') return <LoginWithQrCode onCancel={back} onPasteInstead={() => setFlow('paste')} onDone={onDone} />;
   if (flow === 'paste') return <PasteVaultKey onCancel={back} onDone={onDone} />;
   if (flow === 'recover') return <RecoverVaultKey onCancel={back} onDone={onDone} />;
   return <GetStarted onChoose={setFlow} />;

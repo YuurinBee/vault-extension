@@ -18,20 +18,43 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { validateImportedVaultKey } from '../../onboarding/imported-key.js';
 import { decodeQrFrame, decodeSize } from '../../onboarding/qr-decode.js';
 import { describeFailure } from '../shared/client.js';
+import { Illustration, Nav, Warning } from '../shared/ui.js';
 
 /** Time between decode attempts. jsQR takes tens of ms per frame; this keeps the tab responsive. */
 const SCAN_INTERVAL_MS = 200;
 /** Android's `ResultThrottleMillis`. */
 const RESULT_THROTTLE_MS = 1_000;
 
-type CameraState = 'starting' | 'scanning' | 'denied' | 'unavailable';
+type CameraState = 'starting' | 'scanning' | 'denied' | 'missing' | 'unavailable';
 
 /** The browser refused camera access (the user, or a policy). */
 function isPermissionError(error: unknown): boolean {
   return error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
 }
 
-export function QrScanStep({ onAccepted, onCancel }: { onAccepted: (container: string) => void; onCancel: () => void }) {
+/** The computer has no camera at all, so "close other apps" would not help. */
+function isNoCameraError(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'OverconstrainedError');
+}
+
+/** What each camera failure tells the user, and what they can do next. */
+const CAMERA_FAILURE = {
+  denied:
+    'Camera access is off, so the QR code cannot be scanned. Allow the camera for this extension in Chrome’s site settings and try again, or paste your VaultKey instead.',
+  missing: 'No camera was found on this computer. Connect a webcam and try again, or paste your VaultKey instead.',
+  unavailable: 'The camera could not be opened. Close other apps that may be using it and try again, or paste your VaultKey instead.',
+} as const;
+
+export function QrScanStep({
+  onAccepted,
+  onCancel,
+  onPasteInstead,
+}: {
+  onAccepted: (container: string) => void;
+  onCancel: () => void;
+  /** Leaves the scanner for Login with VaultKey (paste), for computers whose camera cannot be used. */
+  onPasteInstead: () => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const [camera, setCamera] = useState<CameraState>('starting');
   const [error, setError] = useState<string | null>(null);
@@ -92,56 +115,49 @@ export function QrScanStep({ onAccepted, onCancel }: { onAccepted: (container: s
         scan();
       })
       .catch((cause: unknown) => {
-        if (!stopped) setCamera(isPermissionError(cause) ? 'denied' : 'unavailable');
+        if (!stopped) setCamera(isPermissionError(cause) ? 'denied' : isNoCameraError(cause) ? 'missing' : 'unavailable');
       });
 
     return stop;
   }, [attempt]);
 
+  const failed = camera === 'denied' || camera === 'missing' || camera === 'unavailable';
   return (
-    <div class="panel">
-      <header>
-        <h2>Login with QR Code</h2>
-        <p class="muted">
-          Step 1 of 2. On your phone, open your VaultKey in the Vault app, choose Show VaultKey as QR Code, then hold it up to
-          this computer’s camera.
-        </p>
-      </header>
-      {camera === 'denied' && (
-        <p class="error" role="alert">
-          Camera access is off, so the QR code cannot be scanned. Allow the camera for this extension in Chrome’s site
-          settings and try again, or go back and paste your VaultKey instead.
-        </p>
-      )}
-      {camera === 'unavailable' && (
-        <p class="error" role="alert">
-          The camera could not be opened. Close other apps that may be using it and try again, or go back and paste your
-          VaultKey instead.
-        </p>
-      )}
-      {(camera === 'starting' || camera === 'scanning') && (
+    <div class="screen">
+      <Nav onBack={onCancel} />
+      {failed ? (
+        <div class="camera off" role="img" aria-label="Camera unavailable">
+          <Illustration name="camera-off" />
+        </div>
+      ) : (
         // Mirrored like a selfie view so moving the phone feels natural; frames
         // are decoded unmirrored, straight from the video element.
-        <div class="qr-frame">
+        <div class="camera">
           <video ref={video} class="qr-preview" muted playsInline aria-label="Camera preview" />
         </div>
       )}
-      {camera === 'starting' && <p class="muted">Starting the camera…</p>}
-      {error && (
-        <p class="error" role="alert">
-          {error}
+      <div class="hero">
+        <h1 class="hero-title">Login with QR Code</h1>
+        <p class="lead">
+          On your phone, open your VaultKey in the Vault app, choose Show VaultKey as QR Code, then hold it up to this computer’s
+          camera.
         </p>
-      )}
-      <div class="actions">
-        {(camera === 'denied' || camera === 'unavailable') && (
-          <button type="button" onClick={() => setAttempt((n) => n + 1)}>
-            Try again
-          </button>
-        )}
-        <button type="button" class="secondary" onClick={onCancel}>
-          Back
-        </button>
       </div>
+      <div class="body">
+        {camera === 'starting' && <p class="status-line">Starting the camera…</p>}
+        {failed && <Warning>{CAMERA_FAILURE[camera]}</Warning>}
+        {error && <Warning>{error}</Warning>}
+      </div>
+      {failed && (
+        <div class="bottom">
+          <button type="button" class="btn dark" onClick={onPasteInstead}>
+            Paste VaultKey Instead
+          </button>
+          <button type="button" class="btn" onClick={() => setAttempt((n) => n + 1)}>
+            Try Again
+          </button>
+        </div>
+      )}
     </div>
   );
 }
