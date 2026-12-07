@@ -35,7 +35,8 @@ Every row was decided in the planning session. Record a change to any of them he
 | Backups | Nostr relays and Brave Sync, same quorum rule as Android | One eligible Nostr plus one eligible Brave success for the Vault Key |
 | Sync timing | On unlock and on user actions, only while unlocked | No periodic schedule, same as Android |
 | Unlock | Vault Key passphrase every browser session | No device biometric or PIN gate |
-| Idle lock | 5 minutes without using the extension's tab or popup | Wipes the in-memory passphrase; system idle is not used |
+| App surfaces | The app runs in a full tab and in Chrome's side panel; the toolbar button keeps the popup | Decided 2026-12-07. The same page code serves both (`app.html`, `sidepanel.html`), and each offers to move to the other. Needs the `sidePanel` permission, which has no install warning. Moving closes the page it leaves, so the app is not shown twice in one window |
+| Idle lock | 5 minutes without using the extension's tab, side panel or popup | Wipes the in-memory passphrase; system idle is not used |
 | Key IDs | Same `createdAt` scheme as Android | Wall-clock microseconds with a random 1–999 tail plus a monotonic guard |
 | Local storage | Passphrase-encrypted OpenSSH containers in `chrome.storage.local` | Same model as Android, without the Keystore wrap |
 | Key export | Copy to clipboard (cleared after 60 s), show as QR code, show public key and fingerprint | No file download |
@@ -91,7 +92,7 @@ Every row was decided in the planning session. Record a change to any of them he
 
 ```mermaid
 flowchart TD
-    Tab[Full-tab app UI: onboarding, key list, details, export, QR scan] -->|runtime messages| SW
+    Tab[App UI in a tab or the side panel: onboarding, key list, details, export, QR scan] -->|runtime messages| SW
     Popup[Popup: lock state, quick copy, open app] -->|runtime messages| SW
     SW[Service worker: session, idle lock, consolidation engine]
     SW --> Session[chrome.storage.session: passphrase, memory only]
@@ -104,8 +105,8 @@ flowchart TD
 
 | Component | Responsibility |
 | --- | --- |
-| Full-tab app (`app.html`) | All main screens. Camera access for QR login needs a tab, not the popup. |
-| Popup | Shows locked/unlocked state, opens the app tab, copies a key's public key. |
+| App (`app.html` in a tab, `sidepanel.html` in the side panel) | All main screens. Camera access for QR login needs the app, not the popup; in the side panel Chrome may refuse the camera, and the scan step then offers a tab. |
+| Popup | Shows locked/unlocked state, opens the app in a tab or the side panel, copies a key's public key. |
 | Service worker | Owns the unlocked session, the idle timer, and every backup run. UI pages never hold the passphrase longer than the unlock call. |
 | `chrome.storage.session` | Holds the passphrase while unlocked. Memory only, cleared on browser exit, restricted to trusted extension contexts. Survives the service worker restarting. |
 | `chrome.storage.local` | One record per key (`keys_<createdAt>`), the Vault Key container, backup status, pending writes. Same rule as Android: no passphrases, mnemonics, tokens or decrypted material. |
@@ -116,13 +117,13 @@ flowchart TD
 
 - Browser start: locked. Unlock = decrypt the stored Vault Key container with the entered passphrase (verification by decryption, as on Android).
 - After unlock: enqueue one Vault Key run and one associated-key run, matching Android's post-unlock consolidation.
-- Idle lock after 5 minutes without extension use: the app tab and popup send an activity ping to the service worker on user input (throttled), and the worker stores the last-activity time in `chrome.storage.session` and checks it with a `chrome.alarms` alarm. The deadline is also checked at the start of every request, so a late alarm (Chrome may hold a packed extension's alarm for up to 30 s) cannot extend a session. Background backup runs do not count as activity. The time is persisted rather than kept in a variable because the service worker can be stopped and restarted at any moment.
+- Idle lock after 5 minutes without extension use: the app (tab or side panel) and popup send an activity ping to the service worker on user input (throttled), and the worker stores the last-activity time in `chrome.storage.session` and checks it with a `chrome.alarms` alarm. The deadline is also checked at the start of every request, so a late alarm (Chrome may hold a packed extension's alarm for up to 30 s) cannot extend a session. Background backup runs do not count as activity. The time is persisted rather than kept in a variable because the service worker can be stopped and restarted at any moment.
 - On lock: clear `chrome.storage.session` and any in-memory copies. A run already in progress finishes with its own copy and zeroes it, as on Android.
 - Locked: no remote work starts; queued work stays pending until the next unlock.
 
 ### Manifest permissions
 
-`storage`, `alarms`, `offscreen`, `clipboardWrite`, and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission, no `clipboardRead`. All are in the manifest (`extension/manifest.json`) as of 2026-12-03, and `test/manifest.test.ts` pins the API permissions to exactly these.
+`storage`, `alarms`, `offscreen`, `clipboardWrite`, `sidePanel` (added 2026-12-07), and host permissions for the two litesync endpoints and the two clock-check hosts. Relays use `wss://` and need no host permission. No `<all_urls>`, no content scripts, no `tabs` permission, no `clipboardRead`. All are in the manifest (`extension/manifest.json`) as of 2026-12-03, and `test/manifest.test.ts` pins the API permissions to exactly these.
 
 ## 5. Code reuse
 
@@ -143,7 +144,7 @@ flowchart TD
 | `newKeyCreatedAt`, `KeyService.nextCreatedAt` | `src/keys/key-id.ts` | Done (2026-12-03): microseconds plus random 1–999 tail, monotonic guard against stored IDs |
 | `KeyService` (list, create, name rules, 99-key ceiling) | `src/keys/key-service.ts`, `src/keys/key-name.ts`, `src/storage/associated-keys.ts` | List and create done (2026-12-03); Android's own name cases pass |
 | QR intake (`ImportedKeyValidation`) | `jsQR` 1.4.0 (`src/onboarding/qr-decode.ts`; see Decisions) | Parse the Android export text: OpenSSH PEM block, then `unixTimestamp:`, `label:` and `createdAt:` lines (about 500–600 characters, ZXing error correction M). Same parser as Paste: `src/onboarding/imported-key.ts` (done 2026-12-02 for Paste, 2026-12-03 for QR) |
-| Compose UI | Preact | Full-tab app plus popup |
+| Compose UI | Preact | App (tab and side panel) plus popup |
 
 Every shared piece must pass the Android golden vectors in `vault-kotlin/app/src/test/resources/golden/` (kept as a committed copy in `test/golden/android/`, see Decisions) before the extension writes a single backup. Records written by the extension must be byte-compatible with what Android reads, and the reverse.
 

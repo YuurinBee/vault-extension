@@ -1,5 +1,5 @@
 /*
- * Shared by app.html and popup.html. Design notes live in docs/design.md.
+ * Shared by app.html, sidepanel.html and popup.html. Design notes live in docs/design.md.
  *
  * Every value here comes from the "Vault - [UX" Figma file (phone frames of
  * 360 x 802; sizes are its 1x values) and the Android app's brand colours
@@ -77,6 +77,20 @@ button:disabled { cursor: not-allowed; }
    above the bottom, as in the Figma frames. */
 .screen { position: relative; width: 100%; max-width: 400px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; padding: 0 15px 75px; }
 .loading { padding: 120px 15px; text-align: center; color: var(--muted); }
+
+/* The "Open in Tab" / "Open in Side Panel" control (src/ui/shared/surface.ts).
+   It sits in a slim strip above the column; the column gives up that height
+   so the main action stays on screen. In a wide tab it floats in the top-right
+   corner instead, clear of the centred column. Muted, not blue: blue is kept
+   for Back and Lock. */
+.surface-bar { display: flex; justify-content: flex-end; max-width: 400px; height: 32px; margin: 0 auto; padding: 4px 15px 0; }
+body:has(.surface-bar) .screen { min-height: calc(100vh - 32px); }
+.surface-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; margin-right: -8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; }
+.surface-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--soft); }
+@media (min-width: 640px) {
+  body:not(.panel) .surface-bar { position: fixed; top: 16px; right: 24px; max-width: none; height: auto; padding: 0; z-index: 5; }
+  body:not(.panel):has(.surface-bar) .screen { min-height: 100vh; }
+}
 
 /* Top row: Back (or Lock) on the left, the title in the middle, a control on the right. */
 .nav { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; min-height: 44px; margin-top: 22px; margin-bottom: 22px; }
@@ -296,6 +310,7 @@ body.popup { width: 400px; }
 .pop-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; color: var(--muted); font-size: 14px; line-height: 19px; padding: 16px 0; }
 .pop-actions { margin-top: auto; padding-top: 20px; display: flex; justify-content: center; gap: 12px; }
 .pop-actions .btn { flex: 1; width: auto; max-width: 240px; font-size: 16px; }
+.pop-panel { align-self: center; margin: 12px 0 0; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

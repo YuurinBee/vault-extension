@@ -1,7 +1,7 @@
 /**
  * Manifest checks that guard security properties.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TIME_SOURCES } from '../src/backup/remote-readiness.js';
@@ -10,6 +10,7 @@ import { DEFAULT_BRAVE_ENDPOINTS } from '../src/brave/list-passwords.js';
 const manifest = JSON.parse(readFileSync(resolve(import.meta.dirname, '../extension/manifest.json'), 'utf8')) as {
   host_permissions?: string[];
   permissions?: string[];
+  side_panel?: { default_path?: string };
 };
 
 describe('manifest', () => {
@@ -35,9 +36,18 @@ describe('manifest', () => {
   });
 
   it('asks for exactly the API permissions in use', () => {
-    // `offscreen` and `clipboardWrite` are for the 60 s clipboard export. Never
+    // `offscreen` and `clipboardWrite` are for the 60 s clipboard export,
+    // `sidePanel` for showing the app in Chrome's side panel. Never
     // `clipboardRead` (users are warned it reads everything they copy), `tabs`
     // or `<all_urls>`: the plan's permission list.
-    expect([...(manifest.permissions ?? [])].sort()).toEqual(['alarms', 'clipboardWrite', 'offscreen', 'storage']);
+    expect([...(manifest.permissions ?? [])].sort()).toEqual(['alarms', 'clipboardWrite', 'offscreen', 'sidePanel', 'storage']);
+  });
+
+  it('shows the app in the side panel from a page that exists', () => {
+    // The side panel is the same app as the tab; a wrong path would show an
+    // error page in the panel.
+    const path = manifest.side_panel?.default_path;
+    expect(path).toBe('sidepanel.html');
+    expect(existsSync(resolve(import.meta.dirname, '../extension', path!))).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 # Design
 
-How the extension looks and why. The single stylesheet is `extension/styles.css`, shared by `app.html` and `popup.html`; screens are Preact components in `src/ui/`, and the shared parts (icons, illustrations, the top row, the passphrase field, warnings) are in `src/ui/shared/ui.tsx`.
+How the extension looks and why. The single stylesheet is `extension/styles.css`, shared by `app.html`, `sidepanel.html` and `popup.html`; screens are Preact components in `src/ui/`, and the shared parts (icons, illustrations, the top row, the passphrase field, warnings) are in `src/ui/shared/ui.tsx`.
 
 ## Source
 
@@ -8,7 +8,7 @@ The design follows the **"Vault - [UX" Figma file**: phone frames of 360 x 802, 
 
 ## Principles
 
-- **Same product as the phone.** Every screen is one phone-width column (400px), whether it shows in a tab, the toolbar popup or a narrow window. A tab centres the column on the dark background.
+- **Same product as the phone.** Every screen is one phone-width column (400px), whether it shows in a tab, the side panel, the toolbar popup or a narrow window. A tab centres the column on the dark background; the side panel fills its width with it.
 - **One screen at a time.** Keys, Key Details, Create New Key, Settings and Backups each fill the column and have a blue "Back" link; there is no top bar and no list-beside-details layout.
 - **One loud element.** The key creation ID (28px, semibold, in groups of four) is the memorable thing on every key card.
 - **Colour carries meaning only.** Green for synced, held or unlocked; red for failures and warnings; blue for the Back and Lock links. Every state is also written in words.
@@ -53,7 +53,8 @@ Chrome gives extension pages their own body font, so `body` sets `font-family` e
 - **Keys.** "Lock" (blue) on the left, "Keys" in the middle, the Settings gear on the right; keys grouped under month separators; a floating Create New Key button over a fade. A note above the list appears only while the backups need attention.
 - **Key Details.** The key card, labelled value cards with copy buttons, the two export buttons, then "Backup Status" as a list of sources with "Synced" or what went wrong, and Consolidate Backup. Exports ask for the passphrase in a card below the buttons; the QR code shows in a dialog.
 - **Settings.** Backups and Lock Vault, plus what this browser holds. The Android app's other settings (KDF rounds, Secret Combinations) are not in the extension yet.
-- **Popup.** 400px wide: the mark, "Vault by ZenTen" and a status chip; while unlocked, key cards with Copy Public Key; Lock and Open Vault at the bottom. Locked or not set up, it shows the padlock and one button that opens the tab. It never takes a passphrase.
+- **Tab or side panel switch.** A small muted control (13px, icon and text, not blue) moves the app: "Open in Side Panel" in a tab, "Open in Tab" in the side panel. It sits in a 32px strip above the column, which gives up that height; in a tab at least 640px wide it floats in the top-right corner instead, clear of the column.
+- **Popup.** 400px wide: the mark, "Vault by ZenTen" and a status chip; while unlocked, key cards with Copy Public Key; Lock and Open Vault at the bottom, and "Open in Side Panel" below them. Locked or not set up, it shows the padlock and one button that opens the tab. It never takes a passphrase.
 
 The toolbar icons (`extension/icons/`) and `extension/vault-mark.svg` are drawn from the Android app's `vault_app_icon` vector.
 
@@ -63,4 +64,4 @@ No entrance animations; the only motion answers an action (text changes such as 
 
 ## Review screenshots
 
-`npm run screenshots [outDir]` builds the extension and drives the real UI in headless Chromium (Android golden Vault Key, no network) to capture every screen, a 400px-wide window and the popup, into `dist/screenshots/` by default. It is not part of `npm test`.
+`npm run screenshots [outDir]` builds the extension and drives the real UI in headless Chromium (Android golden Vault Key, no network) to capture every screen, a 400px-wide window, the popup and the side panel's page at 360px, into `dist/screenshots/` by default. It is not part of `npm test`.

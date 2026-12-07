@@ -11,6 +11,10 @@
  *   handled at most once a second so a wrong code does not flood the page.
  * - A valid code stops the camera and moves on to the passphrase step.
  *
+ * In the side panel Chrome may refuse the camera without asking (it cannot
+ * always show its permission prompt there), so when the camera is refused in
+ * the panel the step also offers to continue in a tab.
+ *
  * Frames are decoded in memory and dropped. The camera is released whenever
  * the step goes away (accepted, Back, or the page closing).
  */
@@ -18,7 +22,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { validateImportedVaultKey } from '../../onboarding/imported-key.js';
 import { decodeQrFrame, decodeSize } from '../../onboarding/qr-decode.js';
 import { describeFailure } from '../shared/client.js';
-import { Illustration, Nav, Warning } from '../shared/ui.js';
+import { isSidePanel, openAppTab } from '../shared/surface.js';
+import { Illustration, Nav, TabIcon, Warning } from '../shared/ui.js';
 
 /** Time between decode attempts. jsQR takes tens of ms per frame; this keeps the tab responsive. */
 const SCAN_INTERVAL_MS = 200;
@@ -156,6 +161,19 @@ export function QrScanStep({
           <button type="button" class="btn" onClick={() => setAttempt((n) => n + 1)}>
             Try Again
           </button>
+          {camera === 'denied' && isSidePanel() && (
+            <button
+              type="button"
+              class="surface-btn"
+              onClick={async () => {
+                await openAppTab();
+                window.close();
+              }}
+            >
+              <TabIcon />
+              Scan in a Tab Instead
+            </button>
+          )}
         </div>
       )}
     </div>

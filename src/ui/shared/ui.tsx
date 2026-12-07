@@ -82,6 +82,26 @@ export function LockIcon() {
   );
 }
 
+/** A window with a strip on its right: the side panel. */
+export function SidePanelIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" stroke-width="1.4" />
+      <path d="M10 2.5v11" stroke="currentColor" stroke-width="1.4" />
+    </svg>
+  );
+}
+
+/** A window with a tab along its top: a full browser tab. */
+export function TabIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" stroke-width="1.4" />
+      <path d="M1.5 6h13M6 2.5V6" stroke="currentColor" stroke-width="1.4" />
+    </svg>
+  );
+}
+
 export function PlusIcon() {
   return (
     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none">

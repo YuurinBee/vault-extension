@@ -119,6 +119,13 @@ try {
   await page.bringToFront();
   await page.getByLabel('VaultKey Passphrase').waitFor();
   await shot(page, '15-unlock');
+
+  // The side panel's page at a typical panel width, with "Open in Tab" on top.
+  const panel = await context.newPage();
+  await panel.setViewportSize({ width: 360, height: 800 });
+  await panel.goto(`${base}sidepanel.html`);
+  await panel.getByLabel('VaultKey Passphrase').waitFor();
+  await shot(panel, '16-side-panel-unlock');
   console.log(`Screenshots written to ${outDir}`);
 } finally {
   await context.close();

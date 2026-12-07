@@ -27,12 +27,13 @@ Releases are cut by GitHub Actions from commit subjects; nobody runs a release l
 
 | Path | Role |
 | --- | --- |
-| `extension/` | Static files copied as-is: `manifest.json`, `app.html`, `popup.html`, `offscreen.html`, `styles.css` (the one shared stylesheet, see [Design](design.md)), and `fonts/` (two bundled OFL variable fonts and their licences; the build copies the folder recursively) |
+| `extension/` | Static files copied as-is: `manifest.json`, `app.html` (the app in a tab), `sidepanel.html` (the same app in the side panel), `popup.html`, `offscreen.html`, `styles.css` (the one shared stylesheet, see [Design](design.md)), and `fonts/` (two bundled OFL variable fonts and their licences; the build copies the folder recursively) |
 | `src/background/service-worker.ts` | Wires the session and the backup runner to Chrome: message handling, the idle and backup alarms, browser startup |
 | `src/session/session.ts` | `SessionManager`: unlock, lock, idle lock. Plain logic with injected storage, clock and alarm, so it is unit tested in Node |
 | `src/storage/` | `StorageArea` (the subset of `chrome.storage` used, plus an in-memory version for tests), the stored Vault Key record, and the Vault Key and associated-key backup statuses |
 | `src/messages.ts` | Request, response and broadcast types between pages and the worker, and request validation |
-| `src/ui/app/`, `src/ui/popup/` | Preact pages: the full-tab app and the toolbar popup |
+| `src/ui/app/`, `src/ui/popup/` | Preact pages: the app (one bundle for the tab and the side panel) and the toolbar popup |
+| `src/ui/shared/surface.ts` | Tab or side panel: tells which one a page is, and moves the app between them (see "Manifest") |
 | `src/ui/app/keys.tsx`, `src/ui/app/key-qr.tsx` | The unlocked app: key list, key details, export, Create New Key and the mandatory local backup; the export QR code (see "Associated keys") |
 | `src/ui/app/backups.tsx` | The backup summary on the key list, the Backups screen and a key's status per source (see "Backups") |
 | `src/clipboard/` | Sensitive clipboard: the worker side (`sensitive-clipboard.ts`, the 60 s clear) and the offscreen document that writes (`offscreen.ts`, page `extension/offscreen.html`) |
@@ -54,10 +55,12 @@ Releases are cut by GitHub Actions from commit subjects; nobody runs a release l
 
 ## Manifest
 
-- Permissions: `storage`, `alarms`, and `offscreen` with `clipboardWrite` for the key export's clipboard copy and clear (added 2026-12-03). No `clipboardRead`: see "Clipboard export". `test/manifest.test.ts` pins this exact list.
+- Permissions: `storage`, `alarms`, and `offscreen` with `clipboardWrite` for the key export's clipboard copy and clear (added 2026-12-03), and `sidePanel` for the side panel (added 2026-12-07; no install warning). No `clipboardRead`: see "Clipboard export". `test/manifest.test.ts` pins this exact list.
 - Host permissions: `https://www.google.com/generate_204` and `https://www.cloudflare.com/`, the clock check's time sources. Without them the worker cannot read the `Date` header, the check would see every source fail and let backups through as `time-unverifiable`, so `test/manifest.test.ts` fails if either is missing.
 - Host permissions `https://litesync1.zentext.me/litesync/*` and `https://litesync2.nostr.box/litesync/*`, for Recover VaultKey's Brave Sync reads (added 2026-12-03). The servers send no CORS headers, so the worker's `fetch` works only with these; `test/manifest.test.ts` checks both.
-- The toolbar button opens the popup; the popup opens the app tab with `chrome.tabs.create`, which needs no `tabs` permission.
+- The toolbar button opens the popup. Chrome also lists "Open side panel" in the toolbar icon's menu, because the manifest declares `side_panel` (`sidepanel.html`).
+- The app runs in two places with the same bundle (`app.js`): `app.html` in a tab and `sidepanel.html` in the side panel, told apart by the `panel` class on `<body>`. A control above the screen moves it: "Open in Side Panel" in a tab, "Open in Tab" in the panel; the popup offers both. Moving closes the page it leaves. The session lives in the worker, so it carries over; an unfinished form on the current screen does not. `src/ui/shared/surface.ts` does this without the `tabs` permission: "Open in Tab" first looks for an open app tab with `chrome.runtime.getContexts` (which lists only this extension's pages) and brings it forward, else opens one with `chrome.tabs.create`. `chrome.sidePanel.open` is accepted only during a user gesture, so the page looks up its window ID when it loads and the click opens the panel at once.
+- In the side panel Chrome may refuse the camera without showing its prompt. When Login with QR Code's camera is refused there, the step also offers "Scan in a Tab Instead".
 - Content Security Policy for extension pages: `script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
 - No content scripts, no `web_accessible_resources`, no `externally_connectable`. Only the extension's own pages can message the worker, and the worker checks the sender anyway.
 
@@ -119,7 +122,7 @@ The key's ID joins `keysPendingLocalBackup` in the same storage write.
 - **QR code:** the worker returns the text; the page draws it with `qrcode` (error correction M, a 4-module quiet zone, black on white in both themes) as one SVG path, and drops it on Close. Too-long text shows Android's "too large" message.
 - **Clipboard:** see below. The page never receives the text.
 
-**Popup.** While unlocked, the popup lists keys with a Copy public key button. Public keys are not cleared from the clipboard.
+**Popup.** It never takes a passphrase; it opens the app in a tab or the side panel. While unlocked, the popup lists keys with a Copy public key button. Public keys are not cleared from the clipboard.
 
 ## Clipboard export
 

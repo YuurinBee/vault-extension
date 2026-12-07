@@ -156,6 +156,29 @@ describe('session across restarts (M1 gate)', () => {
     await app.close();
   });
 
+  it('runs the app in the side panel page too, sharing the session with the tab', async () => {
+    // Playwright cannot drive Chrome's real side panel, so the panel's page is
+    // loaded in a tab: it is the same document Chrome shows in the panel.
+    const app = await openApp();
+    await expect.poll(() => app.getByRole('heading', { name: 'VaultKey Passphrase' }).isVisible()).toBe(true);
+    await expect.poll(() => app.getByRole('button', { name: 'Open in Side Panel' }).isVisible()).toBe(true);
+    const panel = await context.newPage();
+    await panel.goto(await extensionUrl('sidepanel.html'));
+    await unlockThroughUi(panel, ENCRYPTED_FIXTURE_PASSPHRASE);
+    await expect.poll(() => panel.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
+    // Unlocking in the panel unlocks the open tab as well.
+    await expect.poll(() => app.getByRole('heading', { name: 'Keys' }).isVisible()).toBe(true);
+    // "Open in Tab" brings the app tab that is already open forward instead
+    // of opening another, then closes the panel's page.
+    const pagesBefore = context.pages().length;
+    await panel.getByRole('button', { name: 'Open in Tab' }).click();
+    await expect.poll(() => panel.isClosed()).toBe(true);
+    expect(context.pages().length).toBe(pagesBefore - 1);
+    // Leave it locked, as the tests below expect.
+    expect((await request(app, { type: 'lock' })).ok).toBe(true);
+    await app.close();
+  });
+
   it('locks once 5 minutes pass without use, even after a worker restart', async () => {
     const page = await openApp();
     await unlockThroughUi(page, ENCRYPTED_FIXTURE_PASSPHRASE);

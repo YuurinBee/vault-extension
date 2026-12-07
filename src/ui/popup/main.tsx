@@ -1,8 +1,9 @@
 /**
- * Toolbar popup (`popup.html`): lock state, open the app tab, lock now, and,
- * while unlocked, copy a key's public key (plan, "Architecture").
- * Unlocking happens in the app tab only, so the passphrase is never typed into
- * the popup, which closes as soon as it loses focus. Only public keys are
+ * Toolbar popup (`popup.html`): lock state, open the app in a tab or the side
+ * panel, lock now, and, while unlocked, copy a key's public key (plan,
+ * "Architecture"). Unlocking happens in the app (tab or side panel) only, so
+ * the passphrase is never typed into the popup, which closes as soon as it
+ * loses focus. Only public keys are
  * copied here; exports need the app tab's passphrase step.
  *
  * It uses the same parts as the app (key cards, buttons, illustrations) at
@@ -13,7 +14,8 @@ import { useEffect, useState } from 'preact/hooks';
 import type { KeySummary } from '../../messages.js';
 import { formatKeyCreatedAt } from '../../keys/export-text.js';
 import { send, useActivityReporting, useVaultState } from '../shared/client.js';
-import { CheckCircleIcon, CopyIcon, Illustration, PersonIcon } from '../shared/ui.js';
+import { currentWindowId, openAppTab, openSidePanel } from '../shared/surface.js';
+import { CheckCircleIcon, CopyIcon, Illustration, PersonIcon, SidePanelIcon } from '../shared/ui.js';
 
 /** The creation ID in groups of four, as on the app's key card. */
 const formatKeyId = (createdAt: number) => String(createdAt).match(/.{1,4}/g)!.join(' ');
@@ -75,12 +77,17 @@ const STATUS = {
   unlocked: { text: 'Unlocked', tone: 'ok' },
 } as const;
 
-/** What the main button says and does, by state. Unlocking happens in the app tab only. */
+/** What the main button says and does, by state. Unlocking happens in the app only. */
 const OPEN_LABEL = { 'no-vault': 'Set up Vault', locked: 'Unlock in Vault', unlocked: 'Open Vault' } as const;
 
 function Popup() {
   const [state, setState] = useVaultState();
   useActivityReporting(state?.status === 'unlocked');
+  // Looked up early: the side panel must open within the click's user gesture.
+  const [windowId, setWindowId] = useState<number | null>(null);
+  useEffect(() => {
+    void currentWindowId().then(setWindowId);
+  }, []);
   if (state === null) return <p class="pop loading">Loading…</p>;
   const status = STATUS[state.status];
 
@@ -100,7 +107,7 @@ function Popup() {
       ) : (
         <div class="pop-hero">
           <Illustration name="padlock" />
-          <p>{state.status === 'locked' ? 'Unlock in the Vault tab to see and copy your keys.' : 'Set up Vault in its own tab to get started.'}</p>
+          <p>{state.status === 'locked' ? 'Unlock in Vault to see and copy your keys.' : 'Set up Vault in a tab or the side panel to get started.'}</p>
         </div>
       )}
       <div class="pop-actions">
@@ -120,13 +127,28 @@ function Popup() {
           type="button"
           class="btn"
           onClick={async () => {
-            await chrome.tabs.create({ url: chrome.runtime.getURL('app.html') });
+            await openAppTab();
             window.close();
           }}
         >
           {OPEN_LABEL[state.status]}
         </button>
       </div>
+      {windowId !== null && (
+        <button
+          type="button"
+          class="surface-btn pop-panel"
+          onClick={() => {
+            openSidePanel(windowId).then(
+              () => window.close(),
+              () => console.error('Could not open the side panel'),
+            );
+          }}
+        >
+          <SidePanelIcon />
+          Open in Side Panel
+        </button>
+      )}
     </section>
   );
 }
