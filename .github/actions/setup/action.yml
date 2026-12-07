@@ -1,0 +1,18 @@
+# Shared by ci.yml and release.yml: everything the checks need before they run.
+name: Set up the project
+description: Install Node and the dependencies.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+    # package-lock.json resolves meltify-ts and brave-sync-ts as git+ssh URLs. Both
+    # repositories are public, but a runner has no SSH key, so fetch them over HTTPS.
+    - name: Fetch git dependencies over HTTPS
+      shell: bash
+      run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+    - name: Install dependencies
+      shell: bash
+      run: npm ci

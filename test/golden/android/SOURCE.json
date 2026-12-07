@@ -1,0 +1,10 @@
+{
+  "source": "vault-kotlin/app/src/test/resources/golden",
+  "commit": "b2e14fb8eab9f6d11b620d64e5c91a741f056ebf",
+  "commitDate": "2026-11-10",
+  "files": [
+    "crypto-vectors.json",
+    "nip44.vectors.json",
+    "README.md"
+  ]
+}

@@ -11,25 +11,34 @@ npm run test:e2e      # builds the extension and drives it in Chromium (see "Ext
 npm run typecheck
 ```
 
+### CI
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`: `node scripts/lint-commits.mjs <range>` (every new commit subject must be a Conventional Commit; run it yourself with a range such as `origin/main..HEAD`), `npm run typecheck` and `npm test`. It does not run the e2e or live tests. It fetches the git dependencies over HTTPS (see [Releasing](architecture.md#releasing)); the golden vectors are committed in the repository, so no Android checkout is needed. `test/release/commit-format.test.ts` covers the subject rules: type, scope and `!` parsing, the release bot's own commit, and the refusals (plain sentences, unknown types, missing space or description), and the all-zero base GitHub sends for a new branch, which the lint treats as nothing to check.
+
 ### Prerequisites
 
 - Node.js 20 or newer.
-- A sibling checkout of `vault-kotlin` next to this repository:
+- Optional: a sibling checkout of `vault-kotlin` next to this repository, only to refresh or check the golden-vector copy (see "Golden-vector gate"):
 
   ```
   ZenTenApps/
     vault-extension/   (this repository)
-    vault-kotlin/      (golden vectors)
+    vault-kotlin/      (source of the golden vectors)
   ```
+
+  The tests themselves need no checkout.
 
   `meltify-ts` is installed from its `v1.11.1` git tag (over SSH, so GitHub access to `ZenTenApp/meltify-ts` is needed); no sibling checkout is required. The tag carries the 128–8192 rounds check, and its `prepare` script builds `dist/` during `npm install`.
   `brave-sync-ts` is installed from its `v1.0.5` git tag (over SSH, so GitHub access to `ZenTenApp/brave-sync-ts` is needed); no sibling checkout is required. Its generated protobuf files import siblings without a `.js` extension, which Node's ESM resolver rejects, so `vitest.config.ts` lists the package under `server.deps.inline` to let Vite resolve them. The extension bundle is unaffected because esbuild resolves them. Drop the workaround once a release includes upstream branch `fix/esm-proto-imports`.
-- Set `VAULT_KOTLIN_DIR` if `vault-kotlin` is somewhere else.
+- Set `VAULT_KOTLIN_DIR` if `vault-kotlin` is somewhere else (used by `scripts/sync-golden.mjs` and the drift test).
 - For `npm run test:e2e` only: Playwright's Chromium build, downloaded once with `npx playwright-core install chromium` (about 125 MB, into `~/.cache/ms-playwright`). Google Chrome cannot be used: its stable builds ignore `--load-extension`.
 
 ## Golden-vector gate
 
-`AGENTS.md` requires every piece of shared crypto to pass the Android golden vectors before it writes backups. The vectors are read **in place** from `vault-kotlin/app/src/test/resources/golden/` (see its `README.md` for field meanings), never copied, so a regenerated vector set is picked up on the next run. A missing checkout fails the run; it never skips.
+`AGENTS.md` requires every piece of shared crypto to pass the Android golden vectors before it writes backups. The vectors are a committed copy of `vault-kotlin/app/src/test/resources/golden/` in `test/golden/android/` (its `README.md` explains the fields; `SOURCE.json` records the Android commit the copy came from). `vault-kotlin` stays the source of truth, so:
+
+- Refresh the copy with `node scripts/sync-golden.mjs` after Android regenerates the vectors, and review the diff. Never edit it by hand. `node scripts/sync-golden.mjs --check` only reports whether the copy differs.
+- `test/golden/android-drift.test.ts` compares the copy with a sibling `vault-kotlin` checkout when there is one and fails if they differ. Without a checkout (CI) that test skips, but the vectors are always present and the gate always runs; a missing vector file fails the run.
 
 | Test file | Library under test | What it proves |
 | --- | --- | --- |

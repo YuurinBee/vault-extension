@@ -9,7 +9,7 @@ A Chromium (Manifest V3) browser extension that works as a companion to the ZenT
 - [Plan](docs/plan.md): decisions, scope, architecture, code reuse, security model, milestones and risks.
 - [Architecture](docs/architecture.md): what is implemented: build and sideloading, source layout, manifest, storage, the session and idle lock, keys, and backups.
 - [Design](docs/design.md): the visual system from the "Vault - [UX" Figma file (tokens, type, components), every screen and the popup, the bundled fonts and their licences, and how to take review screenshots.
-- [Testing](docs/testing.md): how to run the tests, the Android golden-vector gate and its prerequisites.
+- [Testing](docs/testing.md): how to run the tests, the Android golden-vector gate and its prerequisites, and the CI checks.
 - [Backup spike](docs/backup-spike.md): the M0 spike that reads Android-written backups from the Nostr relays and Brave Sync servers in an MV3 service worker, how to run it, and what it found.
 
 ## Building
@@ -21,6 +21,10 @@ npm run package   # also writes dist/vault-extension-<version>.zip
 ```
 
 See [Testing](docs/testing.md) for the sibling checkouts the build and tests need.
+
+## Releasing
+
+Releases are automatic. Every push to `main` runs the checks, and if the new commits include a `feat`, `fix`, `perf` or breaking change, the release workflow picks the next version (semantic versioning, derived from Conventional Commit subjects), tags it, and publishes a GitHub Release with `vault-extension-<version>.zip` and its `.sha256`. Testers install it from the release page (the steps are in each release's notes). Commit subjects must follow the format in [`AGENTS.md`](AGENTS.md); details are in [Architecture](docs/architecture.md#releasing).
 
 ## Related repositories
 

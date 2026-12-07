@@ -1,6 +1,6 @@
 # Architecture
 
-How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and Vault Key backup, M3's features (key list, details, Create New Key with its mandatory local backup, clipboard and QR export, the popup's public-key copy), and M4's backups: associated-key records, the consolidation engine, the backup runner and the backup status screens. Everything is tested over fakes and in a browser that reaches no server; the hands-on checks against Android and the real servers are still to do (plan, milestones).
+How the extension is built today. The [plan](plan.md) holds the decisions and the target design; this document describes what is implemented and where it lives. Status: M1 (extension shell), M2's setup paths and Vault Key backup, M3's features (key list, details, Create New Key with its mandatory local backup, clipboard and QR export, the popup's public-key copy), and M4's backups: associated-key records, the consolidation engine, the backup runner and the backup status screens. Everything is tested over fakes and in a browser that reaches no server; the hands-on checks against Android and the real servers passed on 2026-12-03 (plan, milestones).
 
 ## Building and sideloading
 
@@ -12,6 +12,16 @@ npm run package   # same, plus dist/vault-extension-<version>.zip for pilot user
 To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensions`), turn on developer mode, choose **Load unpacked** and pick `dist/extension/` (or the unzipped package). Chrome shows a developer-mode warning; that is expected until the unlisted store listing (plan, M5).
 
 `scripts/build.mjs` bundles every entry point with esbuild, because MV3 forbids loading remote code. Output is left unminified so the shipped code can be reviewed, and third-party license comments go to `*.LEGAL.txt`. The build fails if `service-worker.js` contains a dynamic `import()`: MV3 workers reject it at runtime, and a dependency's Node.js-only code can survive bundling as one (`brave-sync-ts` 1.0.4's DNS fallback did). The manifest's `version` is taken from `package.json`. The zip is written by a small built-in writer with fixed timestamps, so the same build produces the same archive.
+
+## Releasing
+
+Releases are cut by GitHub Actions from commit subjects; nobody runs a release locally.
+
+- **Versioning.** Semantic versioning from Conventional Commits (`type(scope): description`, `!` for breaking). While the major version is 0: a breaking change bumps the minor, and `feat`, `fix` and `perf` bump the patch (the rules are `releaseRules` in `.releaserc.json`). `docs`, `chore`, `test`, `refactor`, `ci`, `build` and `style` never release. `1.0.0` is cut by hand by pushing the tag `v1.0.0`; the rules switch to standard semver then. Versions are plain `X.Y.Z` because Chrome rejects prerelease suffixes in a manifest, so GitHub's "pre-release" flag marks 0.x releases instead. Tags are `vX.Y.Z`; the baseline is `v0.0.1`.
+- **Workflows.** `.github/workflows/ci.yml` runs on pull requests and pushes to `main`: the commit-subject lint (`scripts/lint-commits.mjs`, rules in `scripts/commit-format.mjs`, only over the commits the change adds, so history from before the convention is never checked), `npm run typecheck` and `npm test`. `.github/workflows/release.yml` runs on every push to `main`: the same typecheck and tests, then `semantic-release`. `.github/actions/setup` is the shared setup: Node 24, `npm ci` with git dependencies fetched over HTTPS (the lockfile resolves `meltify-ts` and `brave-sync-ts` as `git+ssh` URLs, and a runner has no SSH key; both repositories are public). The golden vectors are committed in `test/golden/android/`, so no Android checkout is needed. No secrets are needed beyond the built-in `GITHUB_TOKEN`.
+- **What a release does.** `semantic-release` (config: `.releaserc.json`) reads the commits since the last tag. If none is releasable it stops. Otherwise `scripts/release-package.mjs` writes the version into `package.json` and `package-lock.json`, builds the zip and writes `vault-extension-<version>.zip.sha256` (`sha256sum -c` format); the bot commits those two files as `chore(release): <version> [skip ci]`, tags it, and creates the GitHub Release with grouped notes, the zip and the checksum attached, and a footer with the sideloading steps. A 0.x release is then marked as a pre-release. There is no `CHANGELOG.md`.
+- **Tooling.** `semantic-release` and its plugins live in `release/` with their own `package.json` and lockfile, pinned exactly, so they stay out of the extension's dependencies. They need Node 26.13 or newer, so the release job switches to Node 26 after the checks (the extension is built and tested on Node 24).
+- **Limits.** The workflows have not run on GitHub yet: they were checked only by loading the config with Node 26 and running the analyzer over sample commits. If `main` gets branch protection, the Actions bot needs a bypass so it can push the version commit and tag. Actions are referenced by major-version tag (`@v4`), not pinned to commit SHAs.
 
 ## Source layout
 
@@ -39,6 +49,7 @@ To install: open `chrome://extensions` (or `brave://extensions`, `edge://extensi
 | `src/onboarding/` | Setup checks shared by the page and the worker: the passphrase policy (`passphrase-policy.ts`) and the pre-passphrase key-text check (`imported-key.ts`); and the page's QR decoder (`qr-decode.ts`, jsQR) |
 | `src/ui/app/setup.tsx`, `src/ui/app/qr-scan.tsx`, `src/ui/app/recover.tsx`, `src/ui/app/passphrase-preview.tsx` | Setup when there is no Vault Key: Get started, Login with QR Code's camera step, Login with VaultKey (paste), Recover VaultKey, and the shared passphrase strength preview |
 | `src/crypto/`, `src/nostr/`, `src/brave/` | Shared crypto, and the Nostr and Brave record contracts, readers and transports used by the backups |
+| `scripts/commit-format.mjs`, `scripts/lint-commits.mjs`, `scripts/release-package.mjs`, `.releaserc.json`, `release/` | The release pipeline (see "Releasing") |
 | `spike/` | The throwaway M0 [backup spike](backup-spike.md), built separately with `npm run build:spike` |
 
 ## Manifest
@@ -251,4 +262,4 @@ Restores the Vault Key from its backup with the 8 Secret Combinations (24 values
 
 On success the worker stores the copy as one line of Base64 with its fingerprint, saves the backup status with quorum reached and no run yet (as Android does: the copy was just read from a source, and a run is due to check every source), and starts an unlocked session.
 
-To try it, use a test key only: the golden key in `vault-kotlin/app/src/test/resources/golden/crypto-vectors.json` (`keys.encryptedEd25519Pem`) with the passphrase in `test/golden/vectors.ts`. `test/e2e/paste-setup.test.ts` runs the same flow automatically.
+To try it, use a test key only: the golden key in `test/golden/android/crypto-vectors.json` (`keys.encryptedEd25519Pem`) with the passphrase in `test/golden/vectors.ts`. `test/e2e/paste-setup.test.ts` runs the same flow automatically.

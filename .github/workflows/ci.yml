@@ -1,0 +1,28 @@
+name: CI
+
+# Checks every pull request and every push to main. Releases are in release.yml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history, so the commit lint can read the range it checks.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Check commit subjects
+        env:
+          # A pull request checks its own commits; a push checks what it added.
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || format('{0}..{1}', github.event.before, github.sha) }}
+        run: node scripts/lint-commits.mjs "$RANGE"
+      - run: npm run typecheck
+      - run: npm test
