@@ -79,7 +79,8 @@ describe('Paste VaultKey', () => {
   it('says to press Ctrl+V when Chrome will not let the button read the clipboard', async () => {
     await page.getByRole('button', { name: 'Paste VaultKey' }).click();
     await expect.poll(() => page.getByRole('alert').textContent()).toContain('could not read the clipboard');
-    expect(await page.getByRole('alert').textContent()).toContain('Ctrl+V');
+    // The shortcut named depends on the computer: Ctrl+V, or ⌘V on a Mac.
+    expect(await page.getByRole('alert').textContent()).toMatch(/Ctrl\+V|⌘V/);
   });
 
   it('refuses text that is not a supported key, before asking for a passphrase', async () => {
