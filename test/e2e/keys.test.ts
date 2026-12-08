@@ -3,7 +3,7 @@
  * the backup-quorum gate on Create New Key, creating a key, its mandatory
  * local backup, its details and backup status, and clipboard and QR export.
  *
- * The Vault Key is the Android golden test key, set up with Paste VaultKey.
+ * The Vault Key is the Android golden test key, set up with Login with VaultKey (paste).
  * The browser resolves no host names (`offline-args.ts`), so the real backup
  * runs that setup starts fail at every source: the Vault Key never reaches
  * quorum here. Quorum is then written straight into storage, in the shape
@@ -60,8 +60,9 @@ beforeAll(async () => {
   await page.goto(new URL('app.html', (await serviceWorker()).url()).toString());
 
   await page.getByRole('button', { name: 'Login with VaultKey' }).click();
-  await page.getByLabel('VaultKey', { exact: true }).fill(cryptoVectors.keys.encryptedEd25519Pem);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  // Copy, then Ctrl+V: the Paste VaultKey button needs a clipboard permission a headless browser refuses.
+  await page.evaluate((value) => navigator.clipboard.writeText(value), cryptoVectors.keys.encryptedEd25519Pem);
+  await page.keyboard.press('Control+V');
   await page.getByLabel('VaultKey Passphrase').fill(ENCRYPTED_FIXTURE_PASSPHRASE);
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   // expect.poll only works inside tests; bcrypt can take a few seconds here.

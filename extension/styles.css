@@ -112,6 +112,16 @@ body:has(.surface-bar) .screen { min-height: calc(100vh - 32px); }
 .page-title { margin-top: 0; font-size: 24px; line-height: 29px; font-weight: 700; text-align: center; }
 
 .body { display: flex; flex-direction: column; gap: 16px; margin-top: 26px; }
+/* Android's setup progress ("STEP 1 OF 2" over a two-part bar; SetupProgress in
+   SshSetupScreen.kt): its labelMedium text, a 4px bar with an 8px gap, and the
+   parts done so far in Android's primary colour, which is --action here. */
+.steps { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.steps-label { font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
+.steps-bar { display: flex; gap: 8px; width: 100%; }
+.steps-bar > span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.steps-bar > span.on { background: var(--action); }
+/* Text under the progress line, 16px below it as on Android. */
+.step-lead { margin: 16px auto 0; }
 /* The main action(s), pinned near the bottom of the column. */
 .bottom { margin-top: auto; padding-top: 32px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 /* A warning placed right above the main button: 30px clear of it (12px gap + 18px),
@@ -167,7 +177,11 @@ input[aria-invalid='true'], textarea[aria-invalid='true'] { border-color: var(--
 .brand-mark { width: 160px; height: 200px; margin: 38px auto 0; display: block; }
 .brand-title { margin-top: 15px; text-align: center; font-size: 24px; line-height: 29px; font-weight: 400; }
 .brand-sub { margin-top: 8px; text-align: center; font-size: 16px; line-height: 19.5px; color: var(--muted); }
-.choices { margin-top: 32px; display: flex; flex-direction: column; gap: 6px; }
+/* As on Android's Get Started screen, the brand stays at the top and the three
+   choices sit at the bottom, just above the copyright: the free space goes
+   above the choices (margin-top: auto) instead of above the copyright. */
+.choices { margin-top: auto; padding-top: 32px; display: flex; flex-direction: column; gap: 6px; }
+.choices + .bottom { margin-top: 0; padding-top: 0; }
 .copyright { margin-top: 32px; text-align: center; font-size: 8px; line-height: 10px; color: var(--muted); }
 
 /* ---------- Recover VaultKey: the Secret Combinations dial ---------- */

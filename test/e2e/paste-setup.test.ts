@@ -1,6 +1,6 @@
 /**
- * Paste VaultKey through the real UI, in the built extension, on a fresh
- * profile with no Vault Key. Uses the Android golden test key, whose fixture
+ * Login with VaultKey (paste) through the real UI, in the built extension, on
+ * a fresh profile with no Vault Key. Uses the Android golden test key, whose fixture
  * passphrase passes the strength policy.
  */
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -33,9 +33,15 @@ async function storage(): Promise<{ local: Record<string, unknown>; session: Rec
   }));
 }
 
+/**
+ * Pastes as a keyboard user does: copy, then Ctrl+V on the screen. The Paste
+ * VaultKey button needs Chrome to allow reading the clipboard, which a headless
+ * browser refuses (Playwright cannot grant it to an extension), so the button
+ * gets its own test of that refusal below.
+ */
 async function pasteKey(text: string): Promise<void> {
-  await page.getByLabel('VaultKey', { exact: true }).fill(text);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  await page.keyboard.press('Control+V');
 }
 
 async function submitPassphrase(passphrase: string): Promise<void> {
@@ -63,13 +69,29 @@ describe('Paste VaultKey', () => {
   it('shows setup on a browser with no Vault Key', async () => {
     await expect.poll(() => page.getByRole('heading', { name: 'Vault by ZenTen' }).isVisible()).toBe(true);
     await page.getByRole('button', { name: 'Login with VaultKey' }).click();
-    await expect.poll(() => page.getByRole('heading', { name: 'Login with VaultKey' }).isVisible()).toBe(true);
+    // Laid out as on Android: no text box, the step line, and Paste VaultKey.
+    await expect.poll(() => page.getByRole('heading', { name: 'VaultKey', exact: true }).isVisible()).toBe(true);
+    expect(await page.getByText('Step 1 of 2').isVisible()).toBe(true);
+    expect(await page.getByRole('textbox').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Paste VaultKey' }).isVisible()).toBe(true);
+  });
+
+  it('says to press Ctrl+V when Chrome will not let the button read the clipboard', async () => {
+    await page.getByRole('button', { name: 'Paste VaultKey' }).click();
+    await expect.poll(() => page.getByRole('alert').textContent()).toContain('could not read the clipboard');
+    expect(await page.getByRole('alert').textContent()).toContain('Ctrl+V');
   });
 
   it('refuses text that is not a supported key, before asking for a passphrase', async () => {
     await pasteKey(cryptoVectors.keys.unencryptedEd25519Pem);
     await expect.poll(() => page.getByRole('alert').textContent()).toContain('not a supported encrypted Ed25519');
     expect(await page.getByLabel('VaultKey Passphrase').count()).toBe(0);
+  });
+
+  it('clears the clipboard after a paste, even a refused one', async () => {
+    // Pasting again now finds nothing, so the clear worked.
+    await page.keyboard.press('Control+V');
+    await expect.poll(() => page.getByRole('alert').textContent()).toContain('The clipboard is empty');
   });
 
   it('refuses a passphrase below the strength floor and keeps it for the preview', async () => {

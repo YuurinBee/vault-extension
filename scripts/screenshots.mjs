@@ -57,9 +57,11 @@ try {
   await page.getByRole('button', { name: 'Back' }).click();
 
   await page.getByRole('button', { name: 'Login with VaultKey' }).click();
+  await page.getByRole('heading', { name: 'VaultKey', exact: true }).waitFor();
   await shot(page, '04-paste-key');
-  await page.getByLabel('VaultKey', { exact: true }).fill(PEM);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  // Copy, then Ctrl+V on the screen, as a keyboard user pastes (see paste-setup.test.ts).
+  await page.evaluate((value) => navigator.clipboard.writeText(value), PEM);
+  await page.keyboard.press('Control+V');
   await page.getByLabel('VaultKey Passphrase').fill('Password1!');
   await page.waitForTimeout(500);
   await shot(page, '05-passphrase-strength');
